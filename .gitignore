@@ -5,3 +5,4 @@ _site/
 # Local Claude settings stay out of git; shared project skills are tracked.
 .claude/*
 !.claude/skills/
+__pycache__/
