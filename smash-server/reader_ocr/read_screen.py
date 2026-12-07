@@ -275,11 +275,31 @@ def read_image(img, tags=TAGS, as_players=False, timing=None):
     """Full read of one frame given its bytes: text recognition, then a close look at the number cells."""
     import subprocess, time
     t0 = time.time()
-    d = json.loads(subprocess.run([OCR, "-"], input=img, capture_output=True, timeout=60).stdout.decode() or "{}")
+    first = subprocess.run([OCR, "-"], input=img, capture_output=True, timeout=60)
+    problems = []
+    def relay(done, step):
+        """Anything the helper said on stderr, or a non-zero exit, goes to our stderr for the server's log."""
+        err = done.stderr.decode(errors="replace").strip()
+        if done.returncode != 0 or err:
+            line = f"read_screen: {step} exit {done.returncode}: {err[:300] or 'no message'}"
+            sys.stderr.write(line + "\n"); problems.append(line)
+    relay(first, "text recognition")
+    try:
+        d = json.loads(first.stdout.decode() or "{}")
+    except ValueError:
+        d = {}
+        sys.stderr.write("read_screen: text recognition printed no usable output\n")
+    if d.get("error") or "items" not in d:
+        sys.stderr.write(f"read_screen: text recognition returned no items ({d.get('error') or 'empty output'}) after {time.time() - t0:.1f}s\n")
+        # The reader itself failed; say so instead of blaming the screen.
+        return {"screen": "error", "players": [], "winner_tag": None, "loser_tag": None, "stocks_left": None, "loser_out_at": None,
+                "missing": ["reader"], "notes": ["the reader could not process this frame"]}
     cells = None
     geo = geometry(d, tags)
     if geo:
-        out = subprocess.run([OCR, "--cells", json.dumps(geo), "-"], input=img, capture_output=True, timeout=60).stdout.decode()
+        second_run = subprocess.run([OCR, "--cells", json.dumps(geo), "-"], input=img, capture_output=True, timeout=60)
+        relay(second_run, "number cells")
+        out = second_run.stdout.decode()
         try:
             second = json.loads(out)
             cells = second.get("cells")

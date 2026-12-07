@@ -290,7 +290,7 @@
   const SCAN_FIELDS = ["winner", "loser", "stocks", "duration_s"];
   const SCAN_AIM = "Fill the preview with the TV screen, with both player panels and the stat rows in view.";
   const SCAN_HINTS = {
-    tags: "Can't read both player tags. Fill the preview with the TV screen, and hold steady.",
+    tags: "No known players on this screen yet. Fill the preview with the TV and hold steady. If someone is new, type this result in.",
     stocks: "Can't read the KOs and Falls numbers. Move closer so the stat rows are larger.",
     "out at": "Can't see the \"Out at\" time. If a panel shows extra detail, flip it back.",
     winner: "Can't tell who won. Make sure both panels are fully in view.",
@@ -430,8 +430,11 @@
           el("hint").textContent = "Too many frames at once. Scanning resumes in a few seconds.";
           await wait(5000);
         } else {
+          // The reader or the server failed (not the screen): stop and open the typed form,
+          // keeping whatever had already been read steadily.
           stopCamera();
-          draft = newDraft({ note: problem.message });
+          const kept = consensus();
+          draft = kept ? toDraft(kept, null, "partial", problem.message) : newDraft({ note: problem.message });
           return renderLog();
         }
         await wait(SCAN_GAP_MS);

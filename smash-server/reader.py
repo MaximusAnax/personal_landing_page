@@ -8,19 +8,22 @@ Which reader does the work is a setting, because it is still being decided:
 
 Every reader returns the same raw shape, and normalize() turns it into the fields the
 page shows:
-  {"screen": "stats" | "victory" | "detail" | "other",
+  {"screen": "stats" | "victory" | "detail" | "other" | "error",
    "players": [{"tag", "character", "place", "kos", "falls", "sds", "out_at"}, ...],
    "missing": [...], "notes": [...], "stocks_left": 1-3 or null}
 With SMASH_DEBUG=1 the reader also returns "debug_text" (recognised text and positions,
 never the image); the server asks for it only to write its scan log.
 "players" may be empty when the reader could not name both players; it never guesses.
 A number it did not see is null. "character" may always be null.
+"error" (with "reader" in "missing") means the reader itself failed, not that the screen was wrong.
 """
 import json
 import os
 import re
 import shlex
 import subprocess
+import sys
+import time
 
 class ReadError(Exception):
     def __init__(self, status, message, code=None):
@@ -49,6 +52,9 @@ def normalize(raw):
     if not isinstance(raw, dict):
         raise ReadError(502, "The screen could not be read. Type the result in.")
     screen = raw.get("screen")
+    if screen == "error" or "reader" in [str(m).lower() for m in (raw.get("missing") or [])]:
+        # The reader itself broke. Do not blame the screen: the person should type the result in.
+        raise ReadError(503, "The reader is not working right now. Type the result in.", "reader")
     if screen in ("splash", "victory"):
         raise ReadError(422, "That is the victory screen. Press A to reach the stats, then scan again.", "victory")
     if screen == "detail":
@@ -60,7 +66,8 @@ def normalize(raw):
     if screen != "stats" or "stats screen" in declared or len(players) not in (0, 2):
         raise ReadError(422, "That does not look like a 1v1 results screen. Scan again or type the result in.", "other")
 
-    out = {"p1": None, "p2": None, "char1": None, "char2": None, "winner": None, "stocks": None,
+    # "screen" and "why" pass on what the reader itself said, so the page can explain a gap.
+    out = {"screen": "stats", "p1": None, "p2": None, "char1": None, "char2": None, "winner": None, "stocks": None,
            "duration_s": None, "stats": {}}
     if not players:
         # The reader saw the stats screen but could not name both players. Hand back an
@@ -109,7 +116,14 @@ def _command(image, tags, debug=False):
         env["SMASH_TAGS"] = ",".join(names)
     if debug:
         env["SMASH_DEBUG"] = "1"
+    started = time.time()
     done = subprocess.run(shlex.split(cmd), input=image, capture_output=True, timeout=60, env=env)
+    took = time.time() - started
+    err = done.stderr.decode(errors="replace").strip()
+    if done.returncode != 0 or err or took > 10:
+        # Goes to the server's log, so a reader that fails or stalls says why. Never the image, never tags.
+        print(f"reader: exit {done.returncode} after {took:.1f}s, {len(image)} bytes in, {len(done.stdout)} bytes out: "
+              f"{err[:500] or 'no message'}", file=sys.stderr, flush=True)
     return json.loads(done.stdout)
 
 

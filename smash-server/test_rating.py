@@ -156,7 +156,15 @@ class ReaderTest(unittest.TestCase):
         self.assertIn("CPU games aren't ranked", ctx.exception.message)
 
     def test_the_readers_own_reason_is_passed_on_for_the_hint(self):
-        self.assertEqual(reader.normalize({"screen": "stats", "players": [], "missing": ["tags"]})["why"], "tags")
+        out = reader.normalize({"screen": "stats", "players": [], "missing": ["tags"]})
+        self.assertEqual((out["screen"], out["why"]), ("stats", "tags"))
+
+    def test_a_broken_reader_is_reported_as_the_reader_not_the_screen(self):
+        with self.assertRaises(reader.ReadError) as ctx:
+            reader.normalize({"screen": "error", "players": [], "missing": ["reader"], "notes": ["the reader could not process this frame"]})
+        self.assertEqual((ctx.exception.status, ctx.exception.code), (503, "reader"))
+        self.assertIn("Type the result in", ctx.exception.message)
+        self.assertNotIn("screen", ctx.exception.message)
 
     def test_missing_fields_are_listed_not_guessed(self):
         raw = self.raw()
@@ -226,6 +234,13 @@ class DuplicateRuleTest(unittest.TestCase):
 
 
 class ScanLogTest(DuplicateRuleTest):
+    def test_known_tags_reach_the_reader_but_create_no_players(self):
+        self.server.KNOWN_TAGS, self.server.LAUNCH_ROSTER = ["Newbie", "a"], ["Rost"]
+        self.submit()
+        self.assertEqual(self.server.reader_tags(self.conn), ["A", "B", "Rost", "Newbie"])
+        self.assertEqual([r["tag"] for r in self.conn.execute("SELECT tag FROM players ORDER BY id")], ["A", "B"])
+        self.assertEqual(self.server.roster_ids(self.server.load(self.conn)[0]), ["tag:rost"])   # KNOWN_TAGS are not on the roster
+
     def test_read_limit_is_120_a_minute_per_caller_and_300_overall(self):
         self.assertEqual(self.server.LIMITS["read"], (120, 60, 300))
 

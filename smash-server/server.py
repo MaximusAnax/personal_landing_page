@@ -64,6 +64,9 @@ ORIGINS = [o.strip() for o in os.environ.get(
 TZ = ZoneInfo(os.environ.get("TZ_NAME", "America/New_York"))
 SITE_URL = os.environ.get("SITE_URL", "https://abdoulndiongue.com/smash/")
 LAUNCH_ROSTER = [t.strip() for t in os.environ.get("LAUNCH_ROSTER", "").split(",") if t.strip()]
+# Extra tags the reader should recognise. Only ever handed to the reader: they create no
+# players and have no effect on placement.
+KNOWN_TAGS = [t.strip() for t in os.environ.get("KNOWN_TAGS", "").split(",") if t.strip()]
 DEV_SERVE_EXPORT = os.environ.get("DEV_SERVE_EXPORT", "") == "1"   # local testing only
 # The boards are public to anyone who has their address, so the address carries a long
 # random segment. It is set here, never committed, and reaches players inside the link
@@ -606,6 +609,15 @@ def export():
         print("export failed:", repr(e), file=sys.stderr)
 
 
+def reader_tags(conn):
+    """Every tag the reader may name: players so far, the launch roster, and KNOWN_TAGS."""
+    tags = [r["tag"] for r in conn.execute("SELECT tag FROM players ORDER BY id")]
+    for t in LAUNCH_ROSTER + KNOWN_TAGS:
+        if t.lower() not in {x.lower() for x in tags}:
+            tags.append(t)
+    return tags
+
+
 # ---------- scan log ----------
 
 _log_lock = threading.Lock()
@@ -750,17 +762,16 @@ class Handler(BaseHTTPRequestHandler):
                 image = decode_image(body.get("image"))
                 conn = db()
                 try:
-                    tags = [r["tag"] for r in conn.execute("SELECT tag FROM players ORDER BY id")]
+                    tags = reader_tags(conn)
                 finally:
                     conn.close()
-                tags += [t for t in LAUNCH_ROSTER if t.lower() not in {x.lower() for x in tags}]
                 entry = {"kind": "read", **scan_meta(body)[0], "bytes": len(image)}
                 started = time.monotonic()
                 try:
                     raw = reader.read_raw(image, tags, debug=SCAN_LOG)
                     entry.update(secs=round(time.monotonic() - started, 2), reader=raw)
                     fields = reader.normalize({k: v for k, v in raw.items() if k != "debug_text"})
-                    entry["result"] = {k: fields[k] for k in ("p1", "p2", "winner", "stocks", "duration_s", "missing")}
+                    entry["result"] = {k: fields[k] for k in ("p1", "p2", "winner", "stocks", "duration_s", "missing", "why")}
                     return self.send(200, fields)
                 except reader.ReadError as e:
                     entry.setdefault("secs", round(time.monotonic() - started, 2))
@@ -795,6 +806,13 @@ def main():
         sys.exit("BIND must be 127.0.0.1 or one specific address, never all interfaces.")
     init()
     export()
+    if reader.enabled():
+        conn = db()
+        try:
+            if not reader_tags(conn):
+                print("reader has no known tags: set LAUNCH_ROSTER or KNOWN_TAGS", file=sys.stderr)
+        finally:
+            conn.close()
     server = ThreadingHTTPServer((BIND, PORT), Handler)
     print(f"Smash board on http://{BIND}:{PORT}  data in {DATA_DIR}  reader {os.environ.get('READER', 'none')}"
           f"  launch roster {len(LAUNCH_ROSTER) or 'none'}", file=sys.stderr)

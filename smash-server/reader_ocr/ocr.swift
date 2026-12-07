@@ -6,7 +6,8 @@
 // because small isolated digits ("0", "-1") are often missed at full-frame scale.
 import Foundation
 import Vision
-import AppKit
+import ImageIO
+import CoreGraphics
 
 // Words the recogniser should prefer: the row labels, plus the player tags the server passes as SMASH_TAGS.
 let words = (ProcessInfo.processInfo.environment["SMASH_TAGS"] ?? "").split(separator: ",")
@@ -19,7 +20,8 @@ func recognise(_ cg: CGImage, roi: CGRect?, pass: Int) -> [[String: Any]] {
     req.minimumTextHeight = roi == nil ? 0.008 : 0.02
     req.customWords = words
     if let r = roi { req.regionOfInterest = r }
-    try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
+    do { try VNImageRequestHandler(cgImage: cg, options: [:]).perform([req]) }
+    catch { warn("text recognition failed (pass \(pass)): \(error.localizedDescription)") }
     let R = roi ?? CGRect(x: 0, y: 0, width: 1, height: 1)
     var items: [[String: Any]] = []
     for o in req.results ?? [] {
@@ -118,10 +120,34 @@ func analyseCell(_ cg: CGImage, x: Double, y: Double, w: Double, h: Double) -> [
             "left_glyph": cand.contains { $0.offset != main.offset && $0.element.x1 < m.x0 }]
 }
 
+// ---- Loading ---------------------------------------------------------------------------------------------
+// Images are decoded with ImageIO, not AppKit: AppKit needs a window server, which a background service
+// running in an account nobody is logged in to does not have (there it waits about 30 s and returns nothing).
+func warn(_ msg: String) { FileHandle.standardError.write(("ocr: " + msg + "\n").data(using: .utf8)!) }
+
+func loadImage(_ path: String) -> CGImage? {
+    let src: CGImageSource?
+    var bytes = -1
+    if path == "-" {
+        let data = FileHandle.standardInput.readDataToEndOfFile()
+        bytes = data.count
+        src = CGImageSourceCreateWithData(data as CFData, nil)
+    } else {
+        src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil)
+    }
+    guard let s = src, CGImageSourceGetCount(s) > 0 else {
+        warn("could not open the image" + (bytes >= 0 ? " (\(bytes) bytes on stdin)" : " at \(path)")); return nil
+    }
+    // Decode upright (apply any EXIF rotation) and cap the long side; frames arrive at 1920.
+    let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                 kCGImageSourceThumbnailMaxPixelSize: 6000, kCGImageSourceShouldCacheImmediately: true]
+    guard let cg = CGImageSourceCreateThumbnailAtIndex(s, 0, opts as CFDictionary) else { warn("could not decode the image"); return nil }
+    return cg
+}
+
 let argv = Array(CommandLine.arguments.dropFirst())
 if argv.count == 3, argv[0] == "--cells" {
-    let loaded: NSImage? = argv[2] == "-" ? NSImage(data: FileHandle.standardInput.readDataToEndOfFile()) : NSImage(contentsOfFile: argv[2])
-    guard let img = loaded, let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil),
+    guard let cg = loadImage(argv[2]),
           let spec = try? JSONSerialization.jsonObject(with: Data(argv[1].utf8)) as? [String: Any] else { print("{\"error\":\"load\"}"); exit(0) }
     var outCells: [[String: Any]] = [], items: [[String: Any]] = []
     for c in (spec["cells"] as? [[String: Any]]) ?? [] {
@@ -137,8 +163,7 @@ if argv.count == 3, argv[0] == "--cells" {
 
 for path in CommandLine.arguments.dropFirst() {
     // "-" reads the image bytes from standard input, so a frame never has to touch the disk.
-    let loaded: NSImage? = path == "-" ? NSImage(data: FileHandle.standardInput.readDataToEndOfFile()) : NSImage(contentsOfFile: path)
-    guard let img = loaded, let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+    guard let cg = loadImage(path) else {
         print("{\"file\":\"\((path as NSString).lastPathComponent)\",\"error\":\"load\"}"); continue
     }
     let t0 = Date()

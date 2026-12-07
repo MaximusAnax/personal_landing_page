@@ -85,7 +85,13 @@ The reader in use is in `reader_ocr/`. It uses the text recognition built into m
 | `read_screen.py` | Turns the recognised text into a result. |
 | `smash_reader` | The command to set as `READER_CMD`. |
 
-The reader has no built-in list of tags. The server passes the tags it knows (players so far plus `LAUNCH_ROSTER`) as `SMASH_TAGS`.
+The reader must not depend on AppKit. On the mini it runs as a background service in an account nobody is logged in to, where there is no window server: AppKit's image loading waited about 30 seconds there and returned nothing. Images are decoded with ImageIO instead. When the reader itself fails, it says why on standard error, the server logs one `reader:` line, and the page is told the reader is not working (a 503) instead of being told the screen was wrong.
+
+The reader has no built-in list of tags, and it can name only tags it is given. The server passes them as `SMASH_TAGS`: players already on the board, plus `LAUNCH_ROSTER`, plus `KNOWN_TAGS`.
+
+- `KNOWN_TAGS` is only ever handed to the reader. It adds no players and does not start launch placement, so it is the way to make scanning work on an empty board without a launch round.
+- A newcomer who is in none of those lists has their first game typed in. After that they are on the board and scans name them.
+- If the server starts with scanning on and no tags at all, it says so in its log: `reader has no known tags: set LAUNCH_ROSTER or KNOWN_TAGS`.
 
 A single frame is not trusted. The page works like this, with settings taken from a live test on a phone:
 
