@@ -5,3 +5,8 @@ _site/
 # Local Claude settings stay out of git; shared project skills are tracked.
 .claude/*
 !.claude/skills/
+__pycache__/
+smash-server/data/
+smash-server/data-dev/
+# The compiled text-recognition helper is built on the machine that runs it.
+smash-server/reader_ocr/ocr
