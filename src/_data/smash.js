@@ -9,5 +9,5 @@ module.exports = {
   // Public HTTPS address of the write endpoints on the Mac mini (no trailing slash).
   // It is a tunnel to the mini and may be switched off: the page then says the server cannot
   // be reached and keeps logged games on the phone until it is back.
-  apiBase: process.env.SMASH_API || "https://smash.abdoulndiongue.com",
+  apiBase: process.env.SMASH_API || "https://smash-api.abaziz.org",
 };
