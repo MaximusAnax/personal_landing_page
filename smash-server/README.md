@@ -36,13 +36,13 @@ On the ongoing rating, worst to best, 100 points each:
 
 | League | Rating |
 | --- | --- |
-| Butt | under 1400 |
+| Stage Hazard | under 1400 |
 | Gangstahhhhhh | 1400 to 1499 |
 | Monstahhhhhh | 1500 to 1599 |
 | Moissanite Dahmins | 1600 to 1699 |
-| GOAT | 1700 and up |
+| True Elijah | 1700 and up |
 
-- Each league has three ranks of about 33 points; 3 is best. GOAT has no ranks. Butt's ranks cover 1300 to 1399.
+- Each league has three ranks of about 33 points; 3 is best. True Elijah has no ranks. Stage Hazard's ranks cover 1300 to 1399.
 - You promote on crossing a line and drop a league only 25 points below it. Ranks have no buffer.
 
 ## Placement

@@ -341,7 +341,7 @@ def build_state(conn, now=None):
         "config": {"start": rating.START, "k": rating.K, "stock_bonus": rating.STOCK_BONUS,
                    "active_days": ACTIVE_DAYS, "period_min_games": PERIOD_MIN_GAMES,
                    "leagues": rating.LEAGUES, "league_floors": rating.LEAGUE_FLOORS,
-                   "butt_rank_base": rating.BUTT_RANK_BASE, "demote_buffer": rating.DEMOTE_BUFFER,
+                   "bottom_rank_base": rating.BOTTOM_RANK_BASE, "demote_buffer": rating.DEMOTE_BUFFER,
                    "rank_steps": rating.RANK_STEPS, "place_games": rating.PLACE_GAMES,
                    "place_opponents": rating.PLACE_OPPONENTS, "dispute_hours": DISPUTE_HOURS,
                    "scan": reader.enabled()},

@@ -24,9 +24,9 @@ K = 32
 STOCK_BONUS = {1: 1.0, 2: 1.1, 3: 1.2}
 
 # Worst to best. The floor is the rating at which you promote into the league.
-LEAGUES = ["Butt", "Gangstahhhhhh", "Monstahhhhhh", "Moissanite Dahmins", "GOAT"]
+LEAGUES = ["Stage Hazard", "Gangstahhhhhh", "Monstahhhhhh", "Moissanite Dahmins", "True Elijah"]
 LEAGUE_FLOORS = [None, 1400, 1500, 1600, 1700]
-BUTT_RANK_BASE = 1300      # Butt's three ranks cover 1300-1399; below that is rank 1
+BOTTOM_RANK_BASE = 1300    # the bottom league's three ranks cover 1300-1399; below that is rank 1
 DEMOTE_BUFFER = 25         # you drop a league only this far below its floor
 RANK_STEPS = (33, 67)      # rank 1 below the first, rank 2 below the second, else rank 3
 
@@ -71,7 +71,7 @@ def league_rank(league, r):
     """Rank inside a league: 1 to 3, 3 is best. The top league has no ranks."""
     if league == len(LEAGUES) - 1:
         return None
-    base = BUTT_RANK_BASE if league == 0 else LEAGUE_FLOORS[league]
+    base = BOTTOM_RANK_BASE if league == 0 else LEAGUE_FLOORS[league]
     off = r - base
     return 1 if off < RANK_STEPS[0] else 2 if off < RANK_STEPS[1] else 3
 
