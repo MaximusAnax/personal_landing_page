@@ -22,7 +22,7 @@ The server is built to the "public tools" rule for the Mac mini.
 - **No image is ever written to disk.** The text the reader recognised in each frame is logged (see "Scan log"), so the reader can be improved from real scans.
 - **It binds to one address** (`127.0.0.1` by default) and refuses to bind to all interfaces.
 
-Publishing `data/export/public/` to the static host is a separate job, `publish_export.py`, run from a different account because it holds the storage credential and the server must not. See "Publishing the boards". The host is Cloudflare R2; its bucket is not set up yet, so the boards on the site do not update until it is.
+Publishing `data/export/public/` to the static host is a separate job, `publish_export.py`, run from a different account because it holds the storage credential and the server must not. See "Publishing the boards". The host is Cloudflare R2, and it is set up. The boards on the site update once the server and the publish job are running on the mini.
 
 ## Scoring
 
@@ -163,14 +163,15 @@ python3 publish_export.py --watch 5
 
 `--selftest` checks the request signing and needs no settings. `--check` shows what would be published. `--watch` reconciles the host once at start, then uploads changes; if the host is unreachable it keeps the last good boards up and retries.
 
-One-time set-up in Cloudflare, still to do:
+The host is set up and a real publish has passed end to end:
 
-1. Create the R2 bucket and leave public listing off.
-2. Connect a subdomain to it, for example `boards.<domain>`.
-3. Add a CORS rule that allows `GET` and `HEAD` from the site's origin only.
-4. Create an API token limited to that bucket, with object read and write.
-5. Set the page's `SMASH_STATE_URL` to the address with `{key}` in it: `https://boards.<domain>/smash/{key}/state.json`.
- The page fetches the file without credentials and looks again about 15 seconds after a write, so a 10-second cache is fine.
+- The boards are served at `https://boards.abdoulndiongue.com/smash/{key}/state.json`, which is the page's `stateUrl` in `src/_data/smash.js`.
+- The bucket does not list folders, and a wrong key gets a 404.
+- CORS allows `GET` and `HEAD` from `https://abdoulndiongue.com` only.
+- Files are served with a 10-second cache.
+- The publish job uses `DEST=s3`, `S3_REGION=auto` and `PUBLISH_PREFIX=smash`. The bucket name, endpoint and token are set on the mini and are not written in this repository.
+
+**Scripts reading the public address must send their own `User-Agent`.** Cloudflare refuses Python's default one on the boards subdomain with a 403 ("error code: 1010"). Browsers are not affected, and neither is the publish job, which only talks to the R2 endpoint. Nothing in this repository fetches the public address; anything added later (a health check, a test) must set a `User-Agent`.
 
 ## Settings
 
