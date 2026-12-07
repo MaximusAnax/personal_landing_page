@@ -1,52 +1,149 @@
-"""Run with:  python3 -m unittest test_rating  (from inside smash-server/)"""
+"""Run with:  python3 -m unittest  (from inside smash-server/)"""
+import itertools
 import unittest
 
 import rating
+import reader
 
 
 def game(i, p1, p2, winner, stocks=1):
-    return {"id": i, "at": f"2026-11-{i:02d}T00:00:00Z", "p1": p1, "p2": p2, "winner": winner, "stocks": stocks}
+    return {"id": i, "at": f"2026-12-01T00:{i // 60:02d}:{i % 60:02d}Z", "p1": p1, "p2": p2,
+            "winner": winner, "stocks": stocks}
 
 
-class RatingTest(unittest.TestCase):
+def round_robin(players, wins, start=1):
+    """Every pair plays twice; the earlier-listed player wins unless `wins` says otherwise."""
+    games, i = [], start
+    for a, b in itertools.combinations(players, 2):
+        for n in range(2):
+            games.append(game(i, a, b, wins.get((a, b, n), a)))
+            i += 1
+    return games
+
+
+class PointsTest(unittest.TestCase):
     def test_equal_players_move_half_of_k(self):
-        self.assertEqual(rating.points(1000, 1000, 1), 16)
-
-    def test_points_are_zero_sum(self):
-        ratings, _, _ = rating.replay([game(1, "a", "b", "a", 3), game(2, "b", "c", "c", 2),
-                                       game(3, "a", "c", "c", 1)])
-        self.assertEqual(sum(ratings.values()), 3 * rating.START)
+        self.assertEqual(rating.points(1500, 1500, 1), 16)
 
     def test_close_win_over_first_beats_three_stock_on_last(self):
         # The rule the whole design rests on: who you beat outweighs how you beat them.
-        upset = rating.points(950, 1150, 1)       # 5th place scrapes past 1st
-        stomp = rating.points(1100, 850, 3)       # 2nd place three-stocks last place
-        self.assertGreater(upset, stomp)
+        self.assertGreater(rating.points(1450, 1650, 1), rating.points(1600, 1350, 3))
 
-    def test_stock_bonus_is_capped_at_twenty_percent(self):
-        base, best = rating.points(1000, 1000, 1), rating.points(1000, 1000, 3)
-        self.assertLessEqual(best, round(base * 1.2))
-        self.assertGreater(best, base)
+    def test_stock_bonus_is_ten_and_twenty_percent(self):
+        self.assertEqual([rating.points(1500, 1500, s) for s in (1, 2, 3)], [16, 18, 19])
 
-    def test_farming_a_weak_player_pays_less_each_time(self):
-        games = [game(i, "strong", "weak", "strong") for i in range(1, 11)]
-        _, _, notes = rating.replay(games)
-        deltas = [notes[i]["delta"] for i in range(1, 11)]
+    def test_points_are_zero_sum_and_farming_pays_less_each_time(self):
+        rp = rating.replay([game(i, "strong", "weak", "strong") for i in range(1, 11)])
+        self.assertEqual(sum(rp["ratings"].values()), 2 * rating.START)
+        deltas = [rp["notes"][i]["delta"] for i in range(1, 11)]
         self.assertEqual(deltas, sorted(deltas, reverse=True))
         self.assertLess(deltas[-1], deltas[0])
 
-    def test_board_respects_minimum_games(self):
-        ratings, stats, _ = rating.replay([game(1, "a", "b", "a"), game(2, "a", "b", "a"),
-                                           game(3, "a", "c", "c")])
-        ranked, short = rating.board(ratings, stats, 2)
-        self.assertEqual([r["key"] for r in ranked], ["a", "b"])
-        self.assertEqual([(r["key"], r["needs"]) for r in short], [("c", 1)])
 
-    def test_reason_names_an_upset(self):
-        text = rating.reason("Low", "High", 0.24, 3, 5, 1)
-        self.assertIn("Upset", text)
-        self.assertIn("#5", text)
-        self.assertIn("3-stock", text)
+class LeagueTest(unittest.TestCase):
+    def test_bands(self):
+        names = [rating.LEAGUES[rating.natural_league(r)] for r in (1250, 1399, 1400, 1500, 1699, 1700, 1900)]
+        self.assertEqual(names, ["Butt", "Butt", "Gangstahhhhhh", "Monstahhhhhh", "Moissanite Dahmins", "GOAT", "GOAT"])
+
+    def test_promote_on_the_line_demote_only_past_the_buffer(self):
+        self.assertEqual(rating.next_league(2, 1600), 3)          # crossing the line promotes
+        self.assertEqual(rating.next_league(3, 1576), 3)          # 24 below: stays
+        self.assertEqual(rating.next_league(3, 1575), 3)          # exactly 25 below: stays
+        self.assertEqual(rating.next_league(3, 1574), 2)          # past the buffer: drops
+        self.assertEqual(rating.next_league(1, 1375), 1)
+        self.assertEqual(rating.next_league(1, 1374), 0)
+
+    def test_ranks_three_is_best_goat_has_none(self):
+        self.assertEqual([rating.league_rank(2, r) for r in (1500, 1532, 1533, 1566, 1567, 1599)], [1, 1, 2, 2, 3, 3])
+        self.assertEqual([rating.league_rank(0, r) for r in (1100, 1300, 1340, 1399)], [1, 1, 2, 3])
+        self.assertEqual(rating.league_rank(3, 1580), 1)          # kept in the league by the buffer
+        self.assertIsNone(rating.league_rank(4, 1750))
+
+    def test_promotion_and_demotion_are_reported_on_the_game(self):
+        placed = [game(i, "a", f"o{i % 5}", "a") for i in range(1, 11)]
+        rp = rating.replay(placed + [game(20 + i, "a", "o0", "a") for i in range(12)])
+        kinds = [e["kind"] for n in rp["notes"].values() for e in n["events"] if e["key"] == "a"]
+        self.assertEqual(kinds[0], "placed")
+        self.assertIn("promoted", kinds)
+
+
+class PlacementTest(unittest.TestCase):
+    def test_latecomer_needs_ten_games_against_five_opponents(self):
+        nine = [game(i, "new", f"o{i % 5}", "new") for i in range(1, 10)]
+        self.assertNotIn("new", rating.replay(nine)["placed"])
+        self.assertIn("new", rating.replay(nine + [game(10, "new", "o0", "new")])["placed"])
+        four_opps = [game(i, "new", f"o{i % 4}", "new") for i in range(1, 13)]
+        self.assertNotIn("new", rating.replay(four_opps)["placed"])
+
+    def test_launch_hides_everything_until_every_pair_has_played_twice(self):
+        roster = ["a", "b", "c", "d"]
+        games = round_robin(roster, {})
+        partial = rating.replay(games[:-1], roster)
+        self.assertEqual(partial["placed"], set())
+        self.assertTrue(partial["launch"]["active"])
+        self.assertEqual((partial["launch"]["done"], partial["launch"]["total"]), (11, 12))
+        self.assertEqual(partial["launch"]["remaining"], [("c", "d", 1)])
+        self.assertTrue(all(n["delta"] is None for n in partial["notes"].values()))
+
+        full = rating.replay(games, roster)
+        self.assertEqual(full["placed"], set(roster))
+        self.assertFalse(full["launch"]["active"])
+        reveal = full["notes"][games[-1]["id"]]["events"]
+        self.assertEqual(sorted(e["key"] for e in reveal if e["kind"] == "placed"), roster)
+        r = full["ratings"]
+        self.assertTrue(r["a"] > r["b"] > r["c"] > r["d"])
+
+    def test_launch_fit_ignores_the_order_games_were_played_in(self):
+        roster = ["a", "b", "c"]
+        games = round_robin(roster, {("a", "b", 1): "b", ("b", "c", 0): "c"})
+        shuffled = [dict(g, id=100 - g["id"], at=f"2026-12-02T00:00:{60 - g['id']:02d}Z") for g in games]
+        self.assertEqual(rating.replay(games, roster)["ratings"], rating.replay(shuffled, roster)["ratings"])
+
+    def test_fit_is_centred_and_finite_for_a_perfect_record(self):
+        fitted = rating.fit(round_robin(["a", "b", "c"], {}), ["a", "b", "c"])
+        self.assertAlmostEqual(sum(fitted.values()) / 3, rating.START, delta=1)
+        self.assertLess(fitted["a"], rating.START + 500)
+
+    def test_points_move_normally_after_the_launch(self):
+        roster = ["a", "b", "c"]
+        games = round_robin(roster, {})
+        rp = rating.replay(games + [game(50, "c", "a", "c")], roster)
+        note = rp["notes"][50]
+        self.assertEqual(note["phase"], "ranked")
+        self.assertGreater(note["delta"], 16)     # the fitted underdog beat the fitted favourite
+
+
+class ReaderTest(unittest.TestCase):
+    def raw(self, **over):
+        players = [{"tag": "Natu", "character": "Ganondorf", "place": 1, "kos": 3, "falls": -2, "sds": 0, "out_at": None},
+                   {"tag": "tchegnon", "character": "Bowser", "place": 2, "kos": 2, "falls": -3, "sds": 0, "out_at": "2:49"}]
+        return dict({"screen": "stats", "players": players}, **over)
+
+    def test_stocks_left_is_three_minus_falls_minus_self_destructs(self):
+        out = reader.normalize(self.raw())
+        self.assertEqual((out["winner"], out["stocks"], out["duration_s"]), ("Natu", 1, 169))
+        raw = self.raw()
+        raw["players"][0].update(falls=-1, sds=1, kos=4)   # an extra KO must not change the answer
+        self.assertEqual(reader.normalize(raw)["stocks"], 1)
+
+    def test_winner_falls_back_to_the_side_without_an_out_at_time(self):
+        raw = self.raw()
+        for p in raw["players"]:
+            p["place"] = None
+        self.assertEqual(reader.normalize(raw)["winner"], "Natu")
+
+    def test_unreadable_screens_are_refused_with_a_reason(self):
+        for screen, word in (("splash", "victory"), ("detail", "detail"), ("other", "results screen")):
+            with self.assertRaises(reader.ReadError) as ctx:
+                reader.normalize(self.raw(screen=screen))
+            self.assertIn(word, ctx.exception.message)
+
+    def test_missing_fields_are_listed_not_guessed(self):
+        raw = self.raw()
+        raw["players"][0]["falls"] = None
+        out = reader.normalize(raw)
+        self.assertIsNone(out["stocks"])
+        self.assertIn("stocks", out["missing"])
 
 
 if __name__ == "__main__":

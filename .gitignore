@@ -6,3 +6,5 @@ _site/
 .claude/*
 !.claude/skills/
 __pycache__/
+smash-server/data/
+smash-server/data-dev/

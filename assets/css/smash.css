@@ -138,3 +138,8 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid 
   display: flex; justify-content: space-between; gap: 10px; pointer-events: none;
 }
 .tip b { color: var(--ink); }
+
+/* Live camera scan, league hints, placement result */
+.cam { width: 100%; border-radius: var(--radius); background: #000; aspect-ratio: 4 / 3; object-fit: cover; display: block; margin-top: 12px; }
+.hint { color: var(--accent); font-weight: 600; font-size: 14px; margin: 6px 0 0; }
+.result .small-delta { font-size: 34px; color: var(--accent); }

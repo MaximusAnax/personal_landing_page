@@ -1,81 +1,102 @@
 # Smash house leaderboard server
 
-The server behind [abdoulndiongue.com/smash](https://abdoulndiongue.com/smash/). It runs on the Mac mini, stores every game, works out the ratings and boards, reads results-screen photos, and keeps backups. It uses only the Python standard library (Python 3.9 or newer), so there is nothing to install.
+The server behind [abdoulndiongue.com/smash](https://abdoulndiongue.com/smash/). It stores every game, works out ratings, leagues and boards, and reads results screens. It uses only the Python standard library (Python 3.9 or newer).
 
-The page itself is part of the Eleventy site: `src/smash.njk`, `assets/css/smash.css`, `assets/js/smash.js`.
+The page is part of the Eleventy site: `src/smash.njk`, `assets/css/smash.css`, `assets/js/smash.js`.
 
-## How scoring works
+## Shape: a small public tool
 
-- Everyone starts at 1000. A game moves points from the loser to the winner.
-- The amount depends on how surprising the result was: beating someone rated above you pays more, beating someone rated below you pays less.
-- The winner's stocks left add a little: 10% for two, 20% for three. That is the cap.
-- Every board is a slice of the same game log:
+The server is built to the "public tools" rule for the Mac mini.
 
-| Board | What it counts | Games needed to appear |
+- **Reading is static.** After every change the server writes the boards to `data/export/public/state.json`. The page reads that file from a static host. Phones never ask the mini for a board.
+- **Three narrow endpoints**, each rate limited and each checking the house passcode:
+
+| Endpoint | In | Out |
 | --- | --- | --- |
-| Now | Ongoing rating, players with a game in the last 14 days | 3 |
-| Week | Only that week's games, everyone starting level | 3 |
-| Month | Only that month's games, everyone starting level | 5 |
-| All time | Ongoing rating from every game | 5 |
+| `POST /read` | one camera frame | the fields read from it; nothing is stored |
+| `POST /games` | one game record | an acknowledgement with that game's result |
+| `POST /resolve` | one game id and an action | an acknowledgement |
 
-The numbers live at the top of `rating.py` and `server.py`. Ratings are never stored; they are recomputed from the log, so changing a number re-scores history.
+- **One folder, no credentials.** Everything lives under `smash-server/`. The passcode is kept only as a SHA-256 hash. Nothing is pushed anywhere by this process.
+- **No image is ever written to disk.**
+- **It binds to one address** (`127.0.0.1` by default) and refuses to bind to all interfaces.
 
-## Set up on the Mac mini
+Publishing `data/export/public/` to the static host is a separate job in a different account. It is **not written yet**: `publish_export.sh` is a marked placeholder. Until it exists, the boards on the site do not update.
 
-1. Clone this repo and create `smash-server/.env` from `.env.example`. Pick the house code there.
-2. Start it once by hand to check it runs:
+## Scoring
 
-```bash
-python3 smash-server/server.py
-```
+- Everyone starts at 1500. A game moves points from the loser to the winner: more for beating someone rated above you, less for beating someone below (Elo, K = 32).
+- The winner's stocks left add 10% for two and 20% for three.
+- Ratings are never stored. They are replayed from the game log.
 
-3. Make it start at login and restart if it stops. Edit the two paths in `com.smash.board.plist`, then:
+## Leagues
 
-```bash
-cp smash-server/com.smash.board.plist ~/Library/LaunchAgents/ && launchctl load ~/Library/LaunchAgents/com.smash.board.plist
-```
+On the ongoing rating, worst to best, 100 points each:
 
-4. Give it a public HTTPS address. The server only listens on the mini itself (127.0.0.1), so something has to forward to it. Tailscale Funnel needs no DNS changes (`tailscale funnel 8642`; check Tailscale's docs for the current syntax). Cloudflare Tunnel also works if the domain's DNS is on Cloudflare.
-5. Put that address in `src/_data/smash.js` as `apiBase` and push. The page at `/smash/` then talks to the mini.
-6. In System Settings, stop the mini from sleeping, or the board goes down with it.
-
-## Photo scanning
-
-Scanning is off until `SCAN_MODEL` is set. With it off, the page asks people to type the result and still attaches the photo.
-
-The server sends the photo to an Ollama-style chat endpoint (`SCAN_URL`, default `http://127.0.0.1:11434/api/chat`) and asks for the two tags, the winner, stocks left and match length. The prompt is `SCAN_PROMPT` in `server.py`. It has not been tested against real photos yet; expect to adjust it once you see what the results screen shows.
-
-## Where the data is, and the backups
-
-Everything is in `DATA_DIR` (default `~/smash-data`), outside the repo:
-
-| File | What it is |
+| League | Rating |
 | --- | --- |
-| `smash.db` | The database. Every game, player, change request and duck. |
-| `photos/` | The results-screen photo for each game. |
-| `export.json` | The whole log as plain JSON, rewritten after every change. |
+| Butt | under 1400 |
+| Gangstahhhhhh | 1400 to 1499 |
+| Monstahhhhhh | 1500 to 1599 |
+| Moissanite Dahmins | 1600 to 1699 |
+| GOAT | 1700 and up |
+
+- Each league has three ranks of about 33 points; 3 is best. GOAT has no ranks. Butt's ranks cover 1300 to 1399.
+- You promote on crossing a line and drop a league only 25 points below it. Ranks have no buffer.
+
+## Placement
+
+Nobody has a visible rating or league until placed.
+
+- **Launch:** set `LAUNCH_ROSTER` to the starting tags. Everyone on it plays everyone else twice. No points move during that phase. When the last pair finishes, ratings are fitted from all of those games at once (order does not matter, and only who won counts) and everyone is revealed together.
+- **Otherwise, and for anyone who joins later:** 10 games against at least 5 opponents. Points move normally but stay hidden until then.
+- If the launch round cannot be finished, clear `LAUNCH_ROSTER` and everyone falls back to the 10-game rule.
+
+## Boards
+
+| Board | What it counts |
+| --- | --- |
+| Now | Ongoing rating, placed players with a game in the last 14 days |
+| Week | Only that week's games, everyone starting level, 3 games to appear |
+| Month | Only that month's games, everyone starting level, 5 games to appear |
+| All time | Ongoing rating, every placed player |
+
+Week and Month count only games played after the launch placement.
+
+## Logging, disputes and duplicates
+
+- A game counts as soon as it is submitted.
+- The player who lost has 24 hours to dispute it. A disputed game is frozen and off the boards until both players agree to keep it, correct it or remove it.
+- At any time, either player can propose a correction or removal; it applies when the other agrees.
+- Two submissions with the same tags, characters, "Out at" time and stats within 10 minutes are the same game and the second is dropped. Any other game between the same two players inside 10 minutes makes the page ask whether it is a different game.
+
+## Reading the results screen
+
+`reader.py` is the one interface: image in, fields out. `READER` picks what sits behind it: `none`, `ollama`, or `command` (any program that takes image bytes on stdin and prints JSON, for example a macOS text-recognition helper). Which reader to use is still undecided.
+
+Rules built in from real screens:
+
+- Stocks left = 3 minus the winner's falls minus the winner's self-destructs, never from KOs.
+- Match length is the loser's "Out at" time.
+- The victory splash and a panel in detail view are refused with a message telling the player what to do.
+
+## Settings
+
+Copy `.env.example` to `.env`. Each setting is explained there.
+
+## Data
+
+Everything is under `DATA_DIR` (default `smash-server/data/`, ignored by git):
+
+| Path | What it is |
+| --- | --- |
+| `smash.db` | The database: players, games, proposals. |
+| `export/public/` | `state.json` and the weekly and monthly recap text. Safe to publish. |
+| `export/private/log.json` | The whole log as plain JSON. For backup only; never publish it. |
 | `backups/` | One database copy per day, the last 30 kept. |
-
-For a copy that survives the mini dying, create a private GitHub repo, clone it on the mini, and set `BACKUP_GIT_DIR` to that folder. The server commits and pushes `export.json` there after every change. Photos are not included in that push.
-
-## When the mini is down
-
-- Phones that have opened the board before show the last board they saw, with a notice saying how old it is.
-- Games logged meanwhile are saved on the phone and sent the next time the page opens with the server back. Scanning needs the server, so those are typed in.
-- A phone that has never loaded the board has nothing to show until the server returns.
-
-## Weekly recap
-
-This prints last week's board as plain text, ready to send:
-
-```bash
-curl -s -H "X-House-Code: YOUR_CODE" "http://127.0.0.1:8642/api/recap?period=week&offset=-1"
-```
-
-Use `period=month` for the month and `offset=0` for the current period.
 
 ## Tests
 
 ```bash
-cd smash-server && python3 -m unittest test_rating
+cd smash-server && python3 -m unittest
 ```

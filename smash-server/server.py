@@ -1,38 +1,40 @@
 #!/usr/bin/env python3
 """Smash house leaderboard server. Python standard library only.
 
-Runs on the Mac mini. Stores every game in SQLite, replays the log to produce
-ratings and boards, reads results-screen photos through a local vision model,
-and keeps backups. See README.md for setup.
+Shaped as a small public tool: it runs from this one folder, reaches no other files and
+no credentials, never stores an image, and exposes three narrow endpoints, each rate
+limited and each checking the house passcode:
 
-Settings come from environment variables (or a .env file next to this script):
-  HOUSE_CODE        required. The shared passcode the page asks for.
-  PORT              default 8642
-  DATA_DIR          default ~/smash-data  (database, photos, backups; outside the repo)
-  ALLOWED_ORIGINS   default https://abdoulndiongue.com,http://localhost:8080
-  TZ_NAME           default America/New_York (decides where weeks and months begin)
-  SITE_URL          default https://abdoulndiongue.com/smash/ (used in the weekly recap)
-  SCAN_URL          default http://127.0.0.1:11434/api/chat (Ollama chat endpoint)
-  SCAN_MODEL        vision model name. Unset means scanning is off and people type results.
-  BACKUP_GIT_DIR    optional. A clone of a private git repo; the game log is pushed there.
+  POST /read     one camera frame in, the read fields out. Nothing stored.
+  POST /games    one game record in, an acknowledgement (with that game's result) out.
+  POST /resolve  one game id and an action in (dispute, propose, approve, reject), an
+                 acknowledgement out.
+  GET  /health   liveness only.
+
+Nobody reads a board from this server. After every change it writes the boards as JSON
+into data/export/public/, and a separate job (outside this process, see publish_export.sh)
+copies that folder to the static host the page reads from.
+
+Settings come from the environment or a .env file next to this script. See .env.example.
 """
 import base64
+import hashlib
 import hmac
 import json
 import os
 import re
 import sqlite3
-import subprocess
 import sys
 import threading
 import time
-import urllib.request
+from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import rating
+import reader
 
 HERE = Path(__file__).resolve().parent
 
@@ -50,24 +52,31 @@ def load_dotenv():
 
 load_dotenv()
 
-HOUSE_CODE = os.environ.get("HOUSE_CODE", "")
+# The passcode is checked against a hash, so the server never holds it in the clear.
+CODE_HASH = os.environ.get("HOUSE_CODE_SHA256", "").lower() or (
+    hashlib.sha256(os.environ["HOUSE_CODE"].encode()).hexdigest() if os.environ.get("HOUSE_CODE") else "")
+BIND = os.environ.get("BIND", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8642"))
-DATA_DIR = Path(os.environ.get("DATA_DIR", "~/smash-data")).expanduser()
+DATA_DIR = Path(os.environ.get("DATA_DIR", str(HERE / "data"))).expanduser()
 ORIGINS = [o.strip() for o in os.environ.get(
     "ALLOWED_ORIGINS", "https://abdoulndiongue.com,http://localhost:8080").split(",") if o.strip()]
 TZ = ZoneInfo(os.environ.get("TZ_NAME", "America/New_York"))
 SITE_URL = os.environ.get("SITE_URL", "https://abdoulndiongue.com/smash/")
-SCAN_URL = os.environ.get("SCAN_URL", "http://127.0.0.1:11434/api/chat")
-SCAN_MODEL = os.environ.get("SCAN_MODEL", "")
-BACKUP_GIT_DIR = os.environ.get("BACKUP_GIT_DIR", "")
+LAUNCH_ROSTER = [t.strip() for t in os.environ.get("LAUNCH_ROSTER", "").split(",") if t.strip()]
+DEV_SERVE_EXPORT = os.environ.get("DEV_SERVE_EXPORT", "") == "1"   # local testing only
 
-ACTIVE_DAYS = 14          # no game in this long and you leave the "right now" board
-MIN_GAMES = {"current": 3, "week": 3, "month": 5, "alltime": 5}
-MAX_BODY = 8 * 1024 * 1024
+ACTIVE_DAYS = 14            # no game in this long and you leave the "right now" board
+PERIOD_MIN_GAMES = {"week": 3, "month": 5}
+DISPUTE_HOURS = 24
+DUPLICATE_MINUTES = 10
+MAX_BODY = 3 * 1024 * 1024
 TAG_RE = re.compile(r"^[^\x00-\x1f]{1,20}$")
+# (requests, seconds) per caller for each endpoint; the whole endpoint allows five times that.
+LIMITS = {"read": (12, 60), "games": (20, 600), "resolve": (20, 600), "badcode": (10, 600)}
 
 DB_PATH = DATA_DIR / "smash.db"
-PHOTO_DIR = DATA_DIR / "photos"
+PUBLIC_DIR = DATA_DIR / "export" / "public"     # safe to publish: boards and recaps
+PRIVATE_DIR = DATA_DIR / "export" / "private"   # the full log, for backup only
 BACKUP_DIR = DATA_DIR / "backups"
 write_lock = threading.Lock()
 
@@ -77,21 +86,22 @@ CREATE TABLE IF NOT EXISTS players (
 CREATE TABLE IF NOT EXISTS games (
   id INTEGER PRIMARY KEY, at TEXT NOT NULL, p1 INTEGER NOT NULL, p2 INTEGER NOT NULL,
   winner INTEGER NOT NULL, stocks INTEGER NOT NULL, duration_s INTEGER, char1 TEXT, char2 TEXT,
-  photo TEXT, logged_by TEXT, client_id TEXT UNIQUE, voided INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS edits (
-  id INTEGER PRIMARY KEY, game_id INTEGER NOT NULL, requested_by TEXT NOT NULL,
-  new_winner INTEGER, new_stocks INTEGER, void INTEGER NOT NULL DEFAULT 0,
+  kos1 INTEGER, falls1 INTEGER, sds1 INTEGER, kos2 INTEGER, falls2 INTEGER, sds2 INTEGER,
+  logged_by TEXT, client_id TEXT UNIQUE,
+  status TEXT NOT NULL DEFAULT 'ok',            -- ok | frozen (disputed) | void
+  disputed_by TEXT, disputed_at TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS proposals (
+  id INTEGER PRIMARY KEY, game_id INTEGER NOT NULL, by TEXT NOT NULL,
+  kind TEXT NOT NULL,                           -- keep | void | change
+  new_winner INTEGER, new_stocks INTEGER,
   status TEXT NOT NULL DEFAULT 'pending', resolved_by TEXT, created_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS ducks (
-  id INTEGER PRIMARY KEY, challenger INTEGER NOT NULL, ducker INTEGER NOT NULL, at TEXT NOT NULL);
 """
 
 
 class ApiError(Exception):
-    def __init__(self, status, message):
+    def __init__(self, status, message, extra=None):
         super().__init__(message)
-        self.status, self.message = status, message
+        self.status, self.message, self.extra = status, message, extra or {}
 
 
 def now_utc():
@@ -100,6 +110,10 @@ def now_utc():
 
 def iso(dt):
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_iso(s):
+    return datetime.fromisoformat(str(s).replace("Z", "+00:00"))
 
 
 def db():
@@ -111,7 +125,7 @@ def db():
 
 
 def init():
-    for d in (DATA_DIR, PHOTO_DIR, BACKUP_DIR):
+    for d in (DATA_DIR, PUBLIC_DIR, PRIVATE_DIR, BACKUP_DIR):
         d.mkdir(parents=True, exist_ok=True)
     conn = db()
     conn.executescript(SCHEMA)
@@ -119,24 +133,39 @@ def init():
     conn.close()
 
 
+# ---------- rate limiting ----------
+
+_hits = defaultdict(deque)
+_hits_lock = threading.Lock()
+
+
+def allow(bucket, caller):
+    """True if this caller may use this endpoint now. Records the request."""
+    count, window = LIMITS[bucket]
+    now = time.monotonic()
+    with _hits_lock:
+        for key, cap in (((bucket, caller), count), ((bucket, "*"), count * 5)):
+            q = _hits[key]
+            while q and now - q[0] > window:
+                q.popleft()
+            if len(q) >= cap:
+                return False
+        _hits[(bucket, caller)].append(now)
+        _hits[(bucket, "*")].append(now)
+    return True
+
+
 # ---------- periods ----------
 
 def period_bounds(kind, offset, now):
     """Start and end (local, timezone-aware) of the week or month `offset` away from now."""
     local = now.astimezone(TZ)
-    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
     if kind == "week":
-        start = midnight - timedelta(days=midnight.weekday()) + timedelta(weeks=offset)
-        # Re-anchor to local midnight so a daylight-saving change does not shift the boundary.
-        start = datetime(start.year, start.month, start.day, tzinfo=TZ)
-        e = start + timedelta(days=7)
-        end = datetime(e.year, e.month, e.day, tzinfo=TZ)
-    else:
-        m = midnight.year * 12 + (midnight.month - 1) + offset
-        start = datetime(m // 12, m % 12 + 1, 1, tzinfo=TZ)
-        m += 1
-        end = datetime(m // 12, m % 12 + 1, 1, tzinfo=TZ)
-    return start, end
+        day = (local - timedelta(days=local.weekday())).date() + timedelta(weeks=offset)
+        nxt = day + timedelta(days=7)
+        return datetime(day.year, day.month, day.day, tzinfo=TZ), datetime(nxt.year, nxt.month, nxt.day, tzinfo=TZ)
+    m = local.year * 12 + (local.month - 1) + offset
+    return datetime(m // 12, m % 12 + 1, 1, tzinfo=TZ), datetime((m + 1) // 12, (m + 1) % 12 + 1, 1, tzinfo=TZ)
 
 
 def period_label(kind, start, end):
@@ -150,11 +179,25 @@ def period_label(kind, start, end):
 
 def load(conn):
     players = {r["id"]: r["tag"] for r in conn.execute("SELECT id, tag FROM players")}
-    games = [dict(r) for r in conn.execute("SELECT * FROM games WHERE voided=0 ORDER BY at, id")]
+    games = [dict(r) for r in conn.execute("SELECT * FROM games WHERE status='ok' ORDER BY at, id")]
     return players, games
 
 
-def rows_with_tags(rows, players, extra=None):
+def roster_ids(players):
+    by_tag = {t.lower(): i for i, t in players.items()}
+    # Roster tags nobody has played under yet still count, so the launch cannot finish without them.
+    return [by_tag.get(t.lower(), "tag:" + t.lower()) for t in LAUNCH_ROSTER]
+
+
+def name_of(players, key):
+    return players.get(key) or next((t for t in LAUNCH_ROSTER if "tag:" + t.lower() == key), str(key))
+
+
+def loser_of(g):
+    return g["p2"] if g["winner"] == g["p1"] else g["p1"]
+
+
+def with_tags(rows, players, extra=None):
     out = []
     for r in rows:
         row = {k: v for k, v in r.items() if k != "key"}
@@ -165,8 +208,7 @@ def rows_with_tags(rows, players, extra=None):
     return out
 
 
-def awards(games, notes, players, gains, min_games, stats):
-    """Side awards for a slice of games. Each is {tag, value} or None."""
+def awards(games, notes, players, gains, stats, min_games):
     def best(metric):
         cands = [(metric(k), players[k]) for k in stats]
         cands = [c for c in cands if c[0] is not None and c[0] > 0]
@@ -179,8 +221,7 @@ def awards(games, notes, players, gains, min_games, stats):
     for g in games:
         n = notes[g["id"]]
         if n["exp"] < 0.4 and (upset is None or n["exp"] < upset[0]):
-            l = g["p2"] if g["winner"] == g["p1"] else g["p1"]
-            upset = (n["exp"], {"tag": players[g["winner"]], "over": players[l],
+            upset = (n["exp"], {"tag": players[g["winner"]], "over": players[loser_of(g)],
                                 "value": n["delta"], "game": g["id"]})
     return {
         "most_improved": best(lambda k: gains.get(k) if stats[k]["games"] >= min_games else None),
@@ -190,92 +231,113 @@ def awards(games, notes, players, gains, min_games, stats):
     }
 
 
-def period_board(kind, offset, now, games, notes, players):
+def period_board(kind, offset, now, ranked_games, notes, players):
+    """Only games played after the launch placement count here, so hidden ratings stay hidden."""
     start, end = period_bounds(kind, offset, now)
     s, e = iso(start), iso(end)
-    slice_ = [g for g in games if s <= g["at"] < e]
-    fresh_ratings, fresh_stats, _ = rating.replay(slice_)
+    slice_ = [g for g in ranked_games if s <= g["at"] < e]
+    ratings, stats = rating.period_replay(slice_)
     gains = {}
     for g in slice_:
         d = notes[g["id"]]["delta"]
-        l = g["p2"] if g["winner"] == g["p1"] else g["p1"]
         gains[g["winner"]] = gains.get(g["winner"], 0) + d
-        gains[l] = gains.get(l, 0) - d
-    ranked, short = rating.board(fresh_ratings, fresh_stats, MIN_GAMES[kind])
+        gains[loser_of(g)] = gains.get(loser_of(g), 0) - d
+    ranked, short = rating.board(ratings, stats, PERIOD_MIN_GAMES[kind])
     extra = lambda k: {"gain": gains.get(k, 0)}
-    return {
-        "label": period_label(kind, start, end), "start": s, "end": e,
-        "min_games": MIN_GAMES[kind], "games": len(slice_),
-        "ranked": rows_with_tags(ranked, players, extra),
-        "short": rows_with_tags(short, players, extra),
-        "awards": awards(slice_, notes, players, gains, MIN_GAMES[kind], fresh_stats),
-    }
+    return {"label": period_label(kind, start, end), "start": s, "end": e,
+            "min_games": PERIOD_MIN_GAMES[kind], "games": len(slice_),
+            "ranked": with_tags(ranked, players, extra), "short": with_tags(short, players, extra),
+            "awards": awards(slice_, notes, players, gains, stats, PERIOD_MIN_GAMES[kind])}
 
 
-def current_board(games, players, now):
-    ratings, stats, _ = rating.replay(games)
+def now_positions(rp, now):
+    """Rank on the Now board for each placed, recently active player."""
     cutoff = iso(now - timedelta(days=ACTIVE_DAYS))
-    active = {k for k, s in stats.items() if s["last"] >= cutoff}
-    ranked, short = rating.board(ratings, stats, MIN_GAMES["current"], include=active)
-    return ranked, short
+    active = {k for k in rp["placed"] if rp["stats"][k]["last"] >= cutoff}
+    ranked, _ = rating.board(rp["ratings"], rp["stats"], include=active)
+    return ranked
+
+
+def game_out(g, note, players):
+    w, l = g["winner"], loser_of(g)
+    events = [{**{k: v for k, v in e.items() if k != "key"}, "tag": players[e["key"]]} for e in note["events"]]
+    return {
+        "id": g["id"], "at": g["at"], "posted_at": g["created_at"], "p1": players[g["p1"]],
+        "p2": players[g["p2"]], "winner": players[w], "loser": players[l], "stocks": g["stocks"],
+        "duration_s": g["duration_s"], "char1": g["char1"], "char2": g["char2"],
+        "phase": note["phase"], "delta": note["delta"],
+        # A rating is shown only for a player who was already placed when the game was played.
+        "w_before": note["w_before"] if note["w_before"] is not None and note["w_placed"] else None,
+        "l_before": note["l_before"] if note["l_before"] is not None and note["l_placed"] else None,
+        "reason": rating.reason(players[w], players[l], note, g["stocks"]),
+        "events": events, "logged_by": g["logged_by"],
+    }
 
 
 def build_state(conn, now=None):
     now = now or now_utc()
     players, games = load(conn)
-    ratings, stats, notes = rating.replay(games)
+    rp = rating.replay(games, roster_ids(players))
+    notes, stats = rp["notes"], rp["stats"]
+    ranked_games = [g for g in games if notes[g["id"]]["phase"] == "ranked"]
 
-    ranked, short = current_board(games, players, now)
-    all_ranked, all_short = rating.board(ratings, stats, MIN_GAMES["alltime"])
-    ducks = {}
-    for r in conn.execute("SELECT ducker, COUNT(*) c FROM ducks GROUP BY ducker"):
-        ducks[r["ducker"]] = r["c"]
+    def player_row(k):
+        s = stats.get(k)
+        row = {"tag": players[k], "games": s["games"] if s else 0, "wins": s["wins"] if s else 0,
+               "losses": s["losses"] if s else 0, "stocks_kept": s["stocks_kept"] if s else 0,
+               "last": s["last"] if s else None, "placed": k in rp["placed"]}
+        if row["placed"]:
+            row.update(rating=rp["ratings"][k], **rating.standing(rp["league"][k], rp["ratings"][k]))
+        else:
+            row["placement"] = {"games": row["games"], "opponents": len(s["opponents"]) if s else 0,
+                                "need_games": rating.PLACE_GAMES, "need_opponents": rating.PLACE_OPPONENTS}
+        return row
 
-    out_games = []
-    for g in games:
-        n = notes[g["id"]]
-        l = g["p2"] if g["winner"] == g["p1"] else g["p1"]
-        out_games.append({
-            "id": g["id"], "at": g["at"], "p1": players[g["p1"]], "p2": players[g["p2"]],
-            "winner": players[g["winner"]], "loser": players[l], "stocks": g["stocks"],
-            "duration_s": g["duration_s"], "char1": g["char1"], "char2": g["char2"],
-            "delta": n["delta"], "w_before": n["w_before"], "l_before": n["l_before"],
-            "reason": rating.reason(players[g["winner"]], players[l], n["exp"], g["stocks"],
-                                    n["rank_w"], n["rank_l"]),
-            "photo": bool(g["photo"]), "logged_by": g["logged_by"],
-        })
+    standing_of = lambda k: rating.standing(rp["league"][k], rp["ratings"][k])
+    label = lambda k: {"label": standing_of(k)["label"], "league": rp["league"][k]}
+    all_ranked, _ = rating.board(rp["ratings"], stats, include=rp["placed"])
 
-    pending = []
-    for r in conn.execute("SELECT * FROM edits WHERE status='pending' ORDER BY id"):
-        pending.append({"id": r["id"], "game_id": r["game_id"], "requested_by": r["requested_by"],
-                        "new_winner": players.get(r["new_winner"]), "new_stocks": r["new_stocks"],
-                        "void": bool(r["void"]), "at": r["created_at"]})
+    launch = None
+    if rp["launch"]:
+        launch = {"active": rp["launch"]["active"], "done": rp["launch"]["done"], "total": rp["launch"]["total"],
+                  "remaining": [{"a": name_of(players, a), "b": name_of(players, b), "left": n}
+                                for a, b, n in rp["launch"]["remaining"]]}
+
+    pending = {}
+    for r in conn.execute("SELECT * FROM proposals WHERE status='pending' ORDER BY id"):
+        pending[r["game_id"]] = {"by": r["by"], "kind": r["kind"], "new_winner": players.get(r["new_winner"]),
+                                 "new_stocks": r["new_stocks"], "at": r["created_at"]}
+    frozen = []
+    for g in conn.execute("SELECT * FROM games WHERE status='frozen' ORDER BY id"):
+        frozen.append({"id": g["id"], "at": g["at"], "p1": players[g["p1"]], "p2": players[g["p2"]],
+                       "winner": players[g["winner"]], "loser": players[loser_of(g)], "stocks": g["stocks"],
+                       "duration_s": g["duration_s"], "disputed_by": g["disputed_by"],
+                       "disputed_at": g["disputed_at"], "proposal": pending.get(g["id"])})
+    frozen_ids = {f["id"] for f in frozen}
 
     return {
         "generated_at": iso(now),
         "config": {"start": rating.START, "k": rating.K, "stock_bonus": rating.STOCK_BONUS,
-                   "active_days": ACTIVE_DAYS, "min_games": MIN_GAMES, "scan": bool(SCAN_MODEL)},
-        "players": sorted(
-            [{"tag": players[k], "rating": ratings.get(k, rating.START),
-              "games": stats.get(k, {}).get("games", 0), "wins": stats.get(k, {}).get("wins", 0),
-              "losses": stats.get(k, {}).get("losses", 0),
-              "stocks_kept": stats.get(k, {}).get("stocks_kept", 0),
-              "last": stats.get(k, {}).get("last"), "ducks": ducks.get(k, 0)} for k in players],
-            key=lambda p: (-p["rating"], p["tag"].lower())),
+                   "active_days": ACTIVE_DAYS, "period_min_games": PERIOD_MIN_GAMES,
+                   "leagues": rating.LEAGUES, "league_floors": rating.LEAGUE_FLOORS,
+                   "butt_rank_base": rating.BUTT_RANK_BASE, "demote_buffer": rating.DEMOTE_BUFFER,
+                   "rank_steps": rating.RANK_STEPS, "place_games": rating.PLACE_GAMES,
+                   "place_opponents": rating.PLACE_OPPONENTS, "dispute_hours": DISPUTE_HOURS,
+                   "scan": reader.enabled()},
+        "launch": launch,
+        "players": sorted([player_row(k) for k in players],
+                          key=lambda p: (not p["placed"], -(p.get("rating") or 0), p["tag"].lower())),
         "boards": {
-            "current": {"label": "Right now", "min_games": MIN_GAMES["current"],
-                        "ranked": rows_with_tags(ranked, players),
-                        "short": rows_with_tags(short, players)},
-            "week": period_board("week", 0, now, games, notes, players),
-            "last_week": period_board("week", -1, now, games, notes, players),
-            "month": period_board("month", 0, now, games, notes, players),
-            "last_month": period_board("month", -1, now, games, notes, players),
-            "alltime": {"label": "All time", "min_games": MIN_GAMES["alltime"],
-                        "ranked": rows_with_tags(all_ranked, players),
-                        "short": rows_with_tags(all_short, players)},
+            "current": {"label": "Right now", "ranked": with_tags(now_positions(rp, now), players, label)},
+            "week": period_board("week", 0, now, ranked_games, notes, players),
+            "last_week": period_board("week", -1, now, ranked_games, notes, players),
+            "month": period_board("month", 0, now, ranked_games, notes, players),
+            "last_month": period_board("month", -1, now, ranked_games, notes, players),
+            "alltime": {"label": "All time", "ranked": with_tags(all_ranked, players, label)},
         },
-        "games": out_games,
-        "pending_edits": pending,
+        "games": [game_out(g, notes[g["id"]], players) for g in games],
+        "frozen": frozen,
+        "proposals": {str(gid): p for gid, p in pending.items() if gid not in frozen_ids},
     }
 
 
@@ -295,27 +357,42 @@ def player_id(conn, tag, create=False):
         return row["id"]
     if not create:
         raise ApiError(404, f"No player with the tag {tag}.")
-    cur = conn.execute("INSERT INTO players (tag, created_at) VALUES (?,?)", (tag, iso(now_utc())))
-    return cur.lastrowid
+    return conn.execute("INSERT INTO players (tag, created_at) VALUES (?,?)", (tag, iso(now_utc()))).lastrowid
 
 
-def decode_image(data_url):
-    """Bytes of a JPEG or PNG sent as a data URL or bare base64. None if absent."""
-    if not data_url:
+def small_int(v, lo, hi, what):
+    if v is None:
         return None
-    b64 = data_url.split(",", 1)[1] if data_url.startswith("data:") else data_url
-    try:
-        raw = base64.b64decode(b64, validate=True)
-    except Exception:
-        raise ApiError(400, "The photo could not be read.")
-    if not (raw[:3] == b"\xff\xd8\xff" or raw[:8] == b"\x89PNG\r\n\x1a\n"):
-        raise ApiError(400, "The photo must be a JPEG or PNG.")
-    return raw
+    if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+        raise ApiError(400, f"{what} is not a valid number.")
+    return v
 
 
-def positions(games, players, now):
-    ranked, _ = current_board(games, players, now)
-    return {r["key"]: r["rank"] for r in ranked}
+def fingerprint(tags, chars, duration, stats):
+    """What makes two submissions the same game, independent of which side was listed first.
+    None if any part is missing, because then sameness cannot be shown."""
+    sides = sorted(zip([t.lower() for t in tags], [(c or "").lower() for c in chars], stats))
+    if duration is None or any(not c for _, c, _ in sides) or any(v is None for _, _, s in sides for v in s):
+        return None
+    return (tuple(sides), duration)
+
+
+def find_duplicate(conn, p1, p2, at, fp):
+    """Returns ("same", game) for an identical game within the window, ("ask", game) for a
+    game between the same two players in the window that cannot be shown identical, else None."""
+    lo, hi = iso(at - timedelta(minutes=DUPLICATE_MINUTES)), iso(at + timedelta(minutes=DUPLICATE_MINUTES))
+    rows = conn.execute(
+        "SELECT g.*, a.tag t1, b.tag t2 FROM games g JOIN players a ON a.id=g.p1 JOIN players b ON b.id=g.p2"
+        " WHERE g.status!='void' AND g.at BETWEEN ? AND ? AND ((g.p1=? AND g.p2=?) OR (g.p1=? AND g.p2=?))"
+        " ORDER BY g.id DESC", (lo, hi, p1, p2, p2, p1)).fetchall()
+    ask = None
+    for r in rows:
+        theirs = fingerprint((r["t1"], r["t2"]), (r["char1"], r["char2"]), r["duration_s"],
+                             [(r["kos1"], r["falls1"], r["sds1"]), (r["kos2"], r["falls2"], r["sds2"])])
+        if fp is not None and theirs == fp:
+            return "same", r
+        ask = ask or r
+    return ("ask", ask) if ask else None
 
 
 def add_game(conn, body):
@@ -328,16 +405,19 @@ def add_game(conn, body):
     stocks = body.get("stocks")
     if stocks not in (1, 2, 3):
         raise ApiError(400, "Stocks left must be 1, 2 or 3.")
-    duration = body.get("duration_s")
-    if duration is not None and not (isinstance(duration, int) and 0 < duration < 3600):
-        raise ApiError(400, "Game length must be a number of seconds.")
-    photo = decode_image(body.get("image"))
-    client_id = body.get("client_id") or None
+    duration = small_int(body.get("duration_s"), 1, 3599, "Game length")
+    chars = [(str(body.get(k) or "").strip()[:30] or None) for k in ("char1", "char2")]
+    raw_stats = body.get("stats") if isinstance(body.get("stats"), dict) else {}
+    stats = []
+    for side in ("p1", "p2"):
+        s = raw_stats.get(side) if isinstance(raw_stats.get(side), dict) else {}
+        stats.append(tuple(small_int(s.get(k), 0, 9, "A stat") for k in ("kos", "falls", "sds")))
+    client_id = (str(body.get("client_id"))[:64] if body.get("client_id") else None)
     now = now_utc()
     at = now
-    if body.get("played_at"):  # a game queued on a phone while the server was down
+    if body.get("played_at"):  # a game saved on a phone while the server was unreachable
         try:
-            at = datetime.fromisoformat(str(body["played_at"]).replace("Z", "+00:00"))
+            at = parse_iso(body["played_at"])
         except ValueError:
             raise ApiError(400, "played_at is not a valid time.")
         if at.tzinfo is None or at > now + timedelta(minutes=5) or at < now - timedelta(days=30):
@@ -346,202 +426,112 @@ def add_game(conn, body):
     if client_id:
         dup = conn.execute("SELECT id FROM games WHERE client_id=?", (client_id,)).fetchone()
         if dup:
-            return {"game_id": dup["id"], "duplicate": True, "moves": []}
+            return {"game_id": dup["id"], "duplicate": True}
 
     players_before, games_before = load(conn)
-    before = positions(games_before, players_before, now)
+    known = {t.lower(): i for i, t in players_before.items()}
+    if p1_tag.lower() in known and p2_tag.lower() in known:
+        fp = fingerprint((p1_tag, p2_tag), chars, duration, stats)
+        found = find_duplicate(conn, known[p1_tag.lower()], known[p2_tag.lower()], at, fp)
+        if found and found[0] == "same":
+            return {"game_id": found[1]["id"], "duplicate": True}
+        if found and not body.get("not_duplicate"):
+            g = found[1]
+            raise ApiError(409, "These two already have a game logged in the last few minutes. Is this a different game?",
+                           {"code": "possible_duplicate",
+                            "existing": {"id": g["id"], "at": g["at"], "stocks": g["stocks"],
+                                         "winner": players_before[g["winner"]]}})
+
+    before = {r["key"]: r["rank"] for r in now_positions(rating.replay(games_before, roster_ids(players_before)), now)}
 
     p1, p2 = player_id(conn, p1_tag, True), player_id(conn, p2_tag, True)
     winner = p1 if winner_tag.lower() == p1_tag.lower() else p2
-    chars = [(str(body.get(k) or "").strip()[:30] or None) for k in ("char1", "char2")]
-    cur = conn.execute(
-        "INSERT INTO games (at,p1,p2,winner,stocks,duration_s,char1,char2,logged_by,client_id,created_at)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-        (iso(at), p1, p2, winner, stocks, duration, chars[0], chars[1],
-         (str(body.get("logged_by") or "").strip()[:20] or None), client_id, iso(now)))
-    gid = cur.lastrowid
-    if photo:
-        name = str(gid) + (".png" if photo[:3] != b"\xff\xd8\xff" else ".jpg")
-        (PHOTO_DIR / name).write_bytes(photo)
-        conn.execute("UPDATE games SET photo=? WHERE id=?", (name, gid))
+    gid = conn.execute(
+        "INSERT INTO games (at,p1,p2,winner,stocks,duration_s,char1,char2,kos1,falls1,sds1,kos2,falls2,sds2,"
+        "logged_by,client_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (iso(at), p1, p2, winner, stocks, duration, chars[0], chars[1], *stats[0], *stats[1],
+         (str(body.get("logged_by") or "").strip()[:20] or None), client_id, iso(now))).lastrowid
     conn.commit()
 
-    players_after, games_after = load(conn)
-    after = positions(games_after, players_after, now)
-    moves = []
-    for k in set(before) | set(after):
-        a, b = before.get(k), after.get(k)
-        if a != b:
-            moves.append({"tag": players_after[k], "from": a, "to": b})
+    players, games = load(conn)
+    rp = rating.replay(games, roster_ids(players))
+    after = {r["key"]: r["rank"] for r in now_positions(rp, now)}
+    moves = [{"tag": players[k], "from": before.get(k), "to": after.get(k)}
+             for k in set(before) | set(after) if before.get(k) != after.get(k)]
     moves.sort(key=lambda m: (m["to"] is None, m["to"] or 0))
-    return {"game_id": gid, "duplicate": False, "moves": moves}
+    game = next(g for g in games if g["id"] == gid)
+    result = game_out(game, rp["notes"][gid], players)
+    result["moves"] = moves
+    return {"game_id": gid, "duplicate": False, "result": result}
 
 
-def request_edit(conn, game_id, body):
-    game = conn.execute("SELECT * FROM games WHERE id=? AND voided=0", (game_id,)).fetchone()
+def resolve(conn, body):
+    game_id = small_int(body.get("game_id"), 1, 10 ** 9, "The game id")
+    game = conn.execute("SELECT * FROM games WHERE id=? AND status!='void'", (game_id,)).fetchone()
     if not game:
         raise ApiError(404, "That game does not exist.")
     by = clean_tag(body.get("by"))
-    void = bool(body.get("void"))
-    new_winner = new_stocks = None
-    if not void:
-        new_winner = player_id(conn, body.get("winner"))
-        if new_winner not in (game["p1"], game["p2"]):
-            raise ApiError(400, "The winner must be one of the two players.")
-        new_stocks = body.get("stocks")
-        if new_stocks not in (1, 2, 3):
-            raise ApiError(400, "Stocks left must be 1, 2 or 3.")
-        if new_winner == game["winner"] and new_stocks == game["stocks"]:
-            raise ApiError(400, "That is what the game already says.")
-    conn.execute("UPDATE edits SET status='replaced' WHERE game_id=? AND status='pending'", (game_id,))
-    conn.execute(
-        "INSERT INTO edits (game_id, requested_by, new_winner, new_stocks, void, created_at)"
-        " VALUES (?,?,?,?,?,?)", (game_id, by, new_winner, new_stocks, int(void), iso(now_utc())))
+    who = conn.execute("SELECT id FROM players WHERE tag=?", (by,)).fetchone()
+    if not who or who["id"] not in (game["p1"], game["p2"]):
+        raise ApiError(403, "Only the two players in this game can do that.")
+    action = body.get("action")
+    now = now_utc()
+    pending = conn.execute("SELECT * FROM proposals WHERE game_id=? AND status='pending'", (game_id,)).fetchone()
+
+    if action == "dispute":
+        if game["status"] != "ok":
+            raise ApiError(400, "This game is already disputed.")
+        if who["id"] == game["winner"]:
+            raise ApiError(403, "Only the player who lost can dispute a game.")
+        if now - parse_iso(game["created_at"]) > timedelta(hours=DISPUTE_HOURS):
+            raise ApiError(400, f"The {DISPUTE_HOURS} hours to dispute this game have passed. Propose a change instead.")
+        conn.execute("UPDATE games SET status='frozen', disputed_by=?, disputed_at=? WHERE id=?",
+                     (by, iso(now), game_id))
+    elif action == "propose":
+        kind = body.get("kind")
+        new_winner = new_stocks = None
+        if kind == "keep":
+            if game["status"] != "frozen":
+                raise ApiError(400, "There is nothing to settle on this game.")
+        elif kind == "change":
+            new_winner = player_id(conn, body.get("winner"))
+            new_stocks = body.get("stocks")
+            if new_winner not in (game["p1"], game["p2"]) or new_stocks not in (1, 2, 3):
+                raise ApiError(400, "Pick a winner from the two players and 1, 2 or 3 stocks.")
+            if new_winner == game["winner"] and new_stocks == game["stocks"]:
+                raise ApiError(400, "That is what the game already says.")
+        elif kind != "void":
+            raise ApiError(400, "Unknown kind of change.")
+        conn.execute("UPDATE proposals SET status='replaced' WHERE game_id=? AND status='pending'", (game_id,))
+        conn.execute("INSERT INTO proposals (game_id, by, kind, new_winner, new_stocks, created_at) VALUES (?,?,?,?,?,?)",
+                     (game_id, by, kind, new_winner, new_stocks, iso(now)))
+    elif action in ("approve", "reject"):
+        if not pending:
+            raise ApiError(404, "There is no open proposal on this game.")
+        if action == "approve":
+            # Both players have to agree: the approval comes from the one who did not propose.
+            if by.lower() == pending["by"].lower():
+                raise ApiError(403, "The other player has to approve this.")
+            if pending["kind"] == "void":
+                conn.execute("UPDATE games SET status='void' WHERE id=?", (game_id,))
+            else:
+                if pending["kind"] == "change":
+                    conn.execute("UPDATE games SET winner=?, stocks=? WHERE id=?",
+                                 (pending["new_winner"], pending["new_stocks"], game_id))
+                conn.execute("UPDATE games SET status='ok' WHERE id=?", (game_id,))
+        conn.execute("UPDATE proposals SET status=?, resolved_by=? WHERE id=?",
+                     ("approved" if action == "approve" else "rejected", by, pending["id"]))
+    else:
+        raise ApiError(400, "Unknown action.")
     conn.commit()
+    return {"game_id": game_id, "action": action}
 
 
-def resolve_edit(conn, edit_id, body, approve):
-    edit = conn.execute("SELECT * FROM edits WHERE id=? AND status='pending'", (edit_id,)).fetchone()
-    if not edit:
-        raise ApiError(404, "That change request is no longer open.")
-    game = conn.execute("SELECT * FROM games WHERE id=?", (edit["game_id"],)).fetchone()
-    by = clean_tag(body.get("by"))
-    by_id = conn.execute("SELECT id FROM players WHERE tag=?", (by,)).fetchone()
-    in_game = by_id and by_id["id"] in (game["p1"], game["p2"])
-    if approve:
-        # The approval has to come from a player in the game who did not ask for the change.
-        if not in_game or by.lower() == edit["requested_by"].lower():
-            raise ApiError(403, "Only the other player in this game can approve the change.")
-        if edit["void"]:
-            conn.execute("UPDATE games SET voided=1 WHERE id=?", (game["id"],))
-        else:
-            conn.execute("UPDATE games SET winner=?, stocks=? WHERE id=?",
-                         (edit["new_winner"], edit["new_stocks"], game["id"]))
-    conn.execute("UPDATE edits SET status=?, resolved_by=? WHERE id=?",
-                 ("approved" if approve else "rejected", by, edit_id))
-    conn.commit()
+# ---------- export (the hand-off to the static host and to backup) ----------
 
-
-def add_duck(conn, body):
-    challenger = player_id(conn, body.get("challenger"))
-    ducker = player_id(conn, body.get("ducker"))
-    if challenger == ducker:
-        raise ApiError(400, "You cannot duck yourself.")
-    conn.execute("INSERT INTO ducks (challenger, ducker, at) VALUES (?,?,?)",
-                 (challenger, ducker, iso(now_utc())))
-    conn.commit()
-
-
-# ---------- scan ----------
-
-SCAN_PROMPT = """This is a photo of the results screen after a 1v1 match of Super Smash Bros. Ultimate.
-Read it and answer with JSON only, in this shape:
-{"players": [{"tag": "", "character": "", "place": 1, "kos": 0, "falls": 0, "sds": 0, "stocks_left": null}],
- "match_time": null}
-Rules: "tag" is the player's name exactly as written on screen. "place" is 1 for the winner and 2 for
-the loser. Use null for anything you cannot see. "match_time" is the match length as shown, as "m:ss".
-Do not guess; null is better than a wrong value."""
-
-
-def to_int(v):
-    try:
-        return int(v)
-    except (TypeError, ValueError):
-        return None
-
-
-def scan(image_bytes):
-    if not SCAN_MODEL:
-        raise ApiError(503, "Scanning is not set up on the server. Type the result in.")
-    payload = json.dumps({
-        "model": SCAN_MODEL, "stream": False, "format": "json",
-        "messages": [{"role": "user", "content": SCAN_PROMPT,
-                      "images": [base64.b64encode(image_bytes).decode()]}],
-    }).encode()
-    req = urllib.request.Request(SCAN_URL, data=payload, headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            content = json.loads(resp.read())["message"]["content"]
-        data = json.loads(content)
-    except Exception as e:
-        print("scan failed:", repr(e), file=sys.stderr)
-        raise ApiError(502, "The photo could not be read. Type the result in.")
-
-    ps = [p for p in (data.get("players") or []) if isinstance(p, dict)][:2]
-    out = {"p1": None, "p2": None, "char1": None, "char2": None, "winner": None,
-           "stocks": None, "duration_s": None, "raw": data}
-    for i, p in enumerate(ps):
-        tag = " ".join(str(p.get("tag") or "").split())[:20] or None
-        out[f"p{i + 1}"] = tag
-        out[f"char{i + 1}"] = (str(p.get("character") or "").strip()[:30] or None)
-    winners = [p for p in ps if to_int(p.get("place")) == 1]
-    if len(ps) == 2 and len(winners) == 1:
-        w = winners[0]
-        out["winner"] = " ".join(str(w.get("tag") or "").split())[:20] or None
-        left = to_int(w.get("stocks_left"))
-        if left is None and to_int(w.get("falls")) is not None:
-            left = 3 - to_int(w.get("falls"))  # three-stock games: stocks left = 3 minus times KO'd
-        out["stocks"] = left if left in (1, 2, 3) else None
-    m = re.match(r"^\s*(\d{1,2}):(\d{2})", str(data.get("match_time") or ""))
-    if m:
-        out["duration_s"] = int(m.group(1)) * 60 + int(m.group(2)) or None
-    return out
-
-
-# ---------- backups and recap ----------
-
-def export_log(conn):
-    players = {r["id"]: r["tag"] for r in conn.execute("SELECT id, tag FROM players")}
-    games = []
-    for g in conn.execute("SELECT * FROM games ORDER BY at, id"):
-        d = dict(g)
-        for k in ("p1", "p2", "winner"):
-            d[k] = players[d[k]]
-        games.append(d)
-    ducks = [{"challenger": players[r["challenger"]], "ducker": players[r["ducker"]], "at": r["at"]}
-             for r in conn.execute("SELECT * FROM ducks ORDER BY id")]
-    return {"exported_at": iso(now_utc()), "players": [dict(r) for r in conn.execute(
-        "SELECT tag, created_at FROM players ORDER BY id")], "games": games, "ducks": ducks}
-
-
-def backup():
-    """Runs after every change: a plain-JSON copy of the log, a dated database copy, an optional push."""
-    try:
-        conn = db()
-        log = json.dumps(export_log(conn), indent=1)
-        tmp = DATA_DIR / "export.json.tmp"
-        tmp.write_text(log)
-        tmp.replace(DATA_DIR / "export.json")
-        dated = BACKUP_DIR / f"smash-{now_utc().astimezone(TZ).strftime('%Y-%m-%d')}.db"
-        dest = sqlite3.connect(dated)
-        conn.backup(dest)
-        dest.close()
-        conn.close()
-        for old in sorted(BACKUP_DIR.glob("smash-*.db"))[:-30]:
-            old.unlink()
-        if BACKUP_GIT_DIR:
-            repo = Path(BACKUP_GIT_DIR).expanduser()
-            (repo / "export.json").write_text(log)
-            run = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, timeout=60)
-            run("add", "export.json")
-            if run("diff", "--cached", "--quiet").returncode != 0:
-                run("commit", "-m", "Game log " + iso(now_utc()))
-                pushed = run("push")
-                if pushed.returncode != 0:
-                    print("backup push failed:", pushed.stderr.decode()[:300], file=sys.stderr)
-    except Exception as e:
-        print("backup failed:", repr(e), file=sys.stderr)
-
-
-def backup_async():
-    threading.Thread(target=backup, daemon=True).start()
-
-
-def recap(conn, kind, offset):
-    players, games = load(conn)
-    _, _, notes = rating.replay(games)
-    b = period_board(kind, offset, now_utc(), games, notes, players)
-    lines = [f"Smash {'week' if kind == 'week' else 'month'}: {b['label']} ({b['games']} games)"]
+def recap(state, kind):
+    b = state["boards"]["last_" + kind]
+    lines = [f"Smash {kind}: {b['label']} ({b['games']} games)"]
     if not b["ranked"]:
         lines.append(f"Nobody reached {b['min_games']} games, so there is no board.")
     for r in b["ranked"][:10]:
@@ -550,21 +540,66 @@ def recap(conn, kind, offset):
     if a["most_improved"]:
         lines.append(f"Most improved: {a['most_improved']['tag']} (+{a['most_improved']['value']})")
     if a["biggest_upset"]:
-        u = a["biggest_upset"]
-        lines.append(f"Biggest upset: {u['tag']} over {u['over']} (+{u['value']})")
+        lines.append(f"Biggest upset: {a['biggest_upset']['tag']} over {a['biggest_upset']['over']} (+{a['biggest_upset']['value']})")
     if a["most_stocks"]:
         lines.append(f"Most stocks kept: {a['most_stocks']['tag']} ({a['most_stocks']['value']})")
     lines.append(SITE_URL)
-    return "\n".join(lines)
+    return "\n".join(lines) + "\n"
+
+
+def write_atomic(path, text):
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text)
+    tmp.replace(path)
+
+
+def export():
+    """Runs after every change. Plain files only; pushing them anywhere is not this process's job."""
+    try:
+        conn = db()
+        state = build_state(conn)
+        write_atomic(PUBLIC_DIR / "state.json", json.dumps(state))
+        write_atomic(PUBLIC_DIR / "recap-week.txt", recap(state, "week"))
+        write_atomic(PUBLIC_DIR / "recap-month.txt", recap(state, "month"))
+        log = {"exported_at": iso(now_utc()),
+               "players": [dict(r) for r in conn.execute("SELECT * FROM players ORDER BY id")],
+               "games": [dict(r) for r in conn.execute("SELECT * FROM games ORDER BY id")],
+               "proposals": [dict(r) for r in conn.execute("SELECT * FROM proposals ORDER BY id")]}
+        write_atomic(PRIVATE_DIR / "log.json", json.dumps(log, indent=1))
+        dated = BACKUP_DIR / f"smash-{now_utc().astimezone(TZ).strftime('%Y-%m-%d')}.db"
+        dest = sqlite3.connect(dated)
+        conn.backup(dest)
+        dest.close()
+        conn.close()
+        for old in sorted(BACKUP_DIR.glob("smash-*.db"))[:-30]:
+            old.unlink()
+    except Exception as e:
+        print("export failed:", repr(e), file=sys.stderr)
 
 
 # ---------- http ----------
 
+def decode_image(data_url):
+    b64 = data_url.split(",", 1)[1] if str(data_url or "").startswith("data:") else str(data_url or "")
+    try:
+        raw = base64.b64decode(b64, validate=True)
+    except Exception:
+        raise ApiError(400, "The image could not be read.")
+    if not (raw[:3] == b"\xff\xd8\xff" or raw[:8] == b"\x89PNG\r\n\x1a\n"):
+        raise ApiError(400, "The image must be a JPEG or PNG.")
+    return raw
+
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = "SmashBoard/1"
+    server_version = "SmashBoard/2"
 
     def log_message(self, fmt, *args):
         sys.stderr.write("%s %s\n" % (self.log_date_time_string(), fmt % args))
+
+    def caller(self):
+        # Behind the tunnel every request comes from the same local address, so use the
+        # visitor address the tunnel reports. The server is only reachable through it.
+        return self.headers.get("CF-Connecting-IP") or self.client_address[0]
 
     def cors(self):
         origin = self.headers.get("Origin")
@@ -576,8 +611,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Max-Age", "86400")
 
     def send(self, status, body, ctype="application/json"):
-        data = body if isinstance(body, bytes) else (
-            body.encode() if isinstance(body, str) else json.dumps(body).encode())
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
@@ -586,110 +620,74 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def authed(self):
-        code = self.headers.get("X-House-Code", "")
-        if hmac.compare_digest(code.encode(), HOUSE_CODE.encode()):
-            return True
-        time.sleep(0.5)  # slow down guessing
-        return False
-
-    def body(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        if n > MAX_BODY:
-            raise ApiError(413, "That is too large. Photos are shrunk by the page before sending.")
-        try:
-            data = json.loads(self.rfile.read(n) or b"{}")
-        except ValueError:
-            raise ApiError(400, "The request was not valid JSON.")
-        if not isinstance(data, dict):
-            raise ApiError(400, "The request was not valid JSON.")
-        return data
-
     def do_OPTIONS(self):
         self.send_response(204)
         self.cors()
         self.end_headers()
 
     def do_GET(self):
-        self.route("GET")
+        path = self.path.partition("?")[0]
+        if path == "/health":
+            return self.send(200, {"ok": True})
+        if DEV_SERVE_EXPORT and path == "/export/state.json":
+            return self.send(200, (PUBLIC_DIR / "state.json").read_bytes())
+        self.send(404, {"error": "Not found."})
 
     def do_POST(self):
-        self.route("POST")
-
-    def route(self, method):
-        path, _, query = self.path.partition("?")
-        params = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
+        path = self.path.partition("?")[0]
+        bucket = {"/read": "read", "/games": "games", "/resolve": "resolve"}.get(path)
         try:
-            if path == "/api/health":
-                return self.send(200, {"ok": True})
-            if not self.authed():
-                return self.send(401, {"error": "Wrong house code."})
-            conn = db()
+            if not bucket:
+                raise ApiError(404, "Not found.")
+            who = self.caller()
+            code = hashlib.sha256(self.headers.get("X-House-Code", "").encode()).hexdigest()
+            if not hmac.compare_digest(code, CODE_HASH):
+                if not allow("badcode", who):
+                    raise ApiError(429, "Too many wrong codes. Try again later.")
+                time.sleep(0.5)
+                raise ApiError(401, "Wrong house code.")
+            if not allow(bucket, who):
+                raise ApiError(429, "Too many requests. Wait a minute and try again.")
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > MAX_BODY:
+                raise ApiError(413, "That is too large.")
             try:
-                self.dispatch(conn, method, path, params)
-            finally:
-                conn.close()
+                body = json.loads(self.rfile.read(n) or b"{}")
+            except ValueError:
+                body = None
+            if not isinstance(body, dict):
+                raise ApiError(400, "The request was not valid JSON.")
+
+            if bucket == "read":
+                try:
+                    return self.send(200, reader.read_frame(decode_image(body.get("image"))))
+                except reader.ReadError as e:
+                    raise ApiError(e.status, e.message)
+            with write_lock:
+                conn = db()
+                try:
+                    out = add_game(conn, body) if bucket == "games" else resolve(conn, body)
+                finally:
+                    conn.close()
+                export()
+            self.send(200, {"ok": True, **out})
         except ApiError as e:
-            self.send(e.status, {"error": e.message})
+            self.send(e.status, {"error": e.message, **e.extra})
         except Exception as e:
             print("error:", repr(e), file=sys.stderr)
             self.send(500, {"error": "Something went wrong on the server."})
 
-    def dispatch(self, conn, method, path, params):
-        if method == "GET":
-            if path == "/api/state":
-                return self.send(200, build_state(conn))
-            if path == "/api/export":
-                return self.send(200, export_log(conn))
-            if path == "/api/recap":
-                kind = "month" if params.get("period") == "month" else "week"
-                offset = to_int(params.get("offset"))
-                return self.send(200, recap(conn, kind, -1 if offset is None else offset),
-                                 "text/plain; charset=utf-8")
-            m = re.match(r"^/api/photo/(\d+)$", path)
-            if m:
-                row = conn.execute("SELECT photo FROM games WHERE id=?", (m.group(1),)).fetchone()
-                f = PHOTO_DIR / row["photo"] if row and row["photo"] else None
-                if not f or not f.exists():
-                    raise ApiError(404, "No photo for that game.")
-                return self.send(200, f.read_bytes(),
-                                 "image/png" if f.suffix == ".png" else "image/jpeg")
-            raise ApiError(404, "Not found.")
-
-        body = self.body()
-        if path == "/api/auth":
-            return self.send(200, {"ok": True})
-        if path == "/api/scan":
-            image = decode_image(body.get("image"))
-            if not image:
-                raise ApiError(400, "No photo was sent.")
-            return self.send(200, scan(image))
-
-        with write_lock:
-            result = {}
-            if path == "/api/games":
-                result = add_game(conn, body)
-            elif path == "/api/ducks":
-                add_duck(conn, body)
-            elif (m := re.match(r"^/api/games/(\d+)/edits$", path)):
-                request_edit(conn, int(m.group(1)), body)
-            elif (m := re.match(r"^/api/edits/(\d+)/(approve|reject)$", path)):
-                resolve_edit(conn, int(m.group(1)), body, m.group(2) == "approve")
-            else:
-                raise ApiError(404, "Not found.")
-            result["state"] = build_state(conn)
-        backup_async()
-        self.send(200, result)
-
 
 def main():
-    if len(HOUSE_CODE) < 4:
-        sys.exit("Set HOUSE_CODE (at least 4 characters) in the environment or in smash-server/.env")
+    if not re.fullmatch(r"[0-9a-f]{64}", CODE_HASH):
+        sys.exit("Set HOUSE_CODE_SHA256 (or HOUSE_CODE) in the environment or in smash-server/.env")
+    if BIND in ("0.0.0.0", "::", ""):
+        sys.exit("BIND must be 127.0.0.1 or one specific address, never all interfaces.")
     init()
-    backup()
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    print(f"Smash board on http://127.0.0.1:{PORT}  data in {DATA_DIR}  "
-          f"scan {'on (' + SCAN_MODEL + ')' if SCAN_MODEL else 'off'}", file=sys.stderr)
+    export()
+    server = ThreadingHTTPServer((BIND, PORT), Handler)
+    print(f"Smash board on http://{BIND}:{PORT}  data in {DATA_DIR}  reader {os.environ.get('READER', 'none')}"
+          f"  launch roster {len(LAUNCH_ROSTER) or 'none'}", file=sys.stderr)
     server.serve_forever()
 
 
