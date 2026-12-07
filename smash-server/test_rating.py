@@ -174,6 +174,61 @@ class ReaderTest(unittest.TestCase):
         self.assertIn("stocks", out["missing"])
 
 
+class ScreenTextTest(unittest.TestCase):
+    """The text-recognition reader's own rules, tested on recognised text alone (no image).
+    The layout is from a real results screen; the tags are made up."""
+
+    TAGS = ["Alpha", "Bravo", "Alpine"]
+    #        text, x, y, width, height (fractions of the frame, from the top-left corner)
+    SCREEN = [("GANONDORF", 0.288, 0.265, 0.097, 0.018), ("P1 Alpha", 0.285, 0.284, 0.061, 0.023),
+              ("BOWSER 2", 0.512, 0.267, 0.167, 0.035), ("P2 Bravo", 0.514, 0.291, 0.078, 0.017),
+              ("Out at", 0.288, 0.387, 0.047, 0.012), ("KOs", 0.291, 0.408, 0.021, 0.009),
+              ("Falls", 0.290, 0.425, 0.026, 0.009), ("SDs", 0.291, 0.443, 0.023, 0.008),
+              ("-2", 0.413, 0.430, 0.016, 0.009), ("OK", 0.424, 0.465, 0.019, 0.007),
+              ("2:49", 0.581, 0.390, 0.076, 0.025), ("2", 0.632, 0.419, 0.017, 0.013),
+              ("-3", 0.630, 0.439, 0.016, 0.010), ("OK", 0.638, 0.472, 0.023, 0.010)]
+
+    def read(self, change=None):
+        import importlib.util, os
+        spec = importlib.util.spec_from_file_location(
+            "read_screen", os.path.join(os.path.dirname(os.path.abspath(__file__)), "reader_ocr", "read_screen.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        rows = list(self.SCREEN)
+        if change:
+            change(rows)
+        items = [{"t": t, "x": x, "y": y, "w": w, "h": h, "c": 1.0, "p": 1} for t, x, y, w, h in rows]
+        return mod.read({"items": items}, self.TAGS)
+
+    def test_the_plain_screen_reads_correctly(self):
+        r = self.read()
+        self.assertEqual((r["winner_tag"], r["loser_tag"], r["stocks_left"], r["loser_out_at"]), ("Alpha", "Bravo", 1, "2:49"))
+
+    def test_a_misread_port_label_is_not_taken_as_the_match_time(self):
+        # Real case: "P3 tag" was read as "P3.00", accepted as the time 3:00, and that decided who lost.
+        def swap_label(rows):
+            rows[1] = ("P3.00", 0.285, 0.284, 0.061, 0.023)      # the winner's tag line, misread
+            rows.append(("Alpha", 0.289, 0.286, 0.055, 0.017))   # a second, good read of the same tag
+        r = self.read(swap_label)
+        self.assertEqual((r["winner_tag"], r["loser_tag"], r["loser_out_at"]), ("Alpha", "Bravo", "2:49"))
+
+        def and_no_real_time(rows):
+            swap_label(rows)
+            rows[:] = [x for x in rows if x[0] != "2:49"]
+        r = self.read(and_no_real_time)
+        self.assertIsNone(r["loser_out_at"])
+        self.assertNotEqual(r["winner_tag"], "Bravo")            # never the wrong way round
+
+    def test_one_spot_on_screen_is_only_ever_one_player(self):
+        # Real case: two reads of one tag disagreed and were counted as two different players.
+        def two_reads_disagree(rows):
+            rows.append(("P1 Alpine", 0.289, 0.286, 0.055, 0.017))    # same spot as "P1 Alpha"
+            rows.append(("Alpha", 0.287, 0.285, 0.058, 0.020))        # a further read that agrees with the first
+            rows[3] = ("PZBrqvo", 0.514, 0.291, 0.078, 0.017)         # the other tag, read poorly
+        r = self.read(two_reads_disagree)
+        self.assertEqual({r["winner_tag"], r["loser_tag"]}, {"Alpha", "Bravo"})
+
+
 if __name__ == "__main__":
     unittest.main()
 

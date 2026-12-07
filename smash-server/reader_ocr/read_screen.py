@@ -50,13 +50,27 @@ def find_tags(items, tags):
             need = 0.74 if len(tag) <= 4 else 0.6
             if s >= need:
                 cands.append((s, tag, it))
-    cands.sort(key=lambda c: -c[0])
-    chosen, used_items, used_tags = [], set(), set()
-    for s, tag, it in cands:
-        if id(it) in used_items or tag in used_tags:
+    # The same on-screen tag is usually read several times (whole frame, then magnified), sometimes
+    # differently. Group reads by where they sit, so one tag on screen can only ever be one player:
+    # within a spot the best match wins, with a small bonus for each further read that agrees.
+    spots = []                                        # [x, y, {tag: [scores]}]
+    for sc, tag, it in cands:
+        for sp in spots:
+            if abs(sp[0] - it["x"]) < 0.06 and abs(sp[1] - it["y"]) < 0.035:
+                sp[2].setdefault(tag, []).append(sc); break
+        else:
+            spots.append([it["x"], it["y"], {tag: [sc]}])
+    ranked = []
+    for x, y, tags_here in spots:
+        tag, scores = max(tags_here.items(), key=lambda kv: max(kv[1]) + 0.12 * (len(kv[1]) - 1))
+        ranked.append((max(scores) + 0.12 * (len(scores) - 1), tag, x, y, max(scores)))
+    ranked.sort(reverse=True)
+    chosen, used_tags = [], set()
+    for _, tag, x, y, best in ranked:
+        if tag in used_tags:
             continue
-        chosen.append({"tag": tag, "x": it["x"], "y": it["y"], "score": round(s, 2)})
-        used_items.add(id(it)); used_tags.add(tag)
+        chosen.append({"tag": tag, "x": x, "y": y, "score": round(best, 2)})
+        used_tags.add(tag)
         if len(chosen) == 2:
             break
     return sorted(chosen, key=lambda c: c["x"])
@@ -102,14 +116,16 @@ def geometry(d, tags=TAGS):
             continue
         if re.search(r"[O0\u041e][K\u041a]$", t) and rows["sds"] < cy < rows["sds"] + step * 2.2 and len(t) <= 5:
             oks[sd].append((it["x"] + it["w"] - 1.6 * it["h"], it["x"] + it["w"], cy))
-        elif (NUM_RE.match(t.replace("\u0417", "3")) and rows["kos"] - step < cy < rows["sds"] + step and it["h"] < step * 1.6) or TIME_RE.match(t):
+        elif (NUM_RE.match(t.replace("\u0417", "3")) and rows["kos"] - step < cy < rows["sds"] + step and it["h"] < step * 1.6) or \
+                (TIME_RE.match(t) and abs(cy - rows["out"]) <= min(step * 1.2 + 0.15 * abs(cx - label_x), step * 2.5)):
             edges[sd].append(it["x"] + it["w"])
     tilt = 0.0
     if oks["L"] and oks["R"] and abs(oks["R"][0][1] - oks["L"][0][1]) > 0.1:
         tilt = (oks["R"][0][2] - oks["L"][0][2]) / (oks["R"][0][1] - oks["L"][0][1])
     else:
         for it in items:
-            if TIME_RE.match(it["t"].strip()) and "out" in rows and abs(it["x"] + it["w"] / 2 - label_x) > 0.08:
+            if TIME_RE.match(it["t"].strip()) and "out" in rows and abs(it["x"] + it["w"] / 2 - label_x) > 0.08 \
+                    and abs(it["y"] + it["h"] / 2 - rows["out"]) <= min(step * 1.2 + 0.15 * abs(it["x"] + it["w"] / 2 - label_x), step * 2.5):
                 tilt = (it["y"] + it["h"] / 2 - rows["out"]) / (it["x"] + it["w"] / 2 - label_x)
                 break
     cells, strips = [], []
@@ -141,6 +157,12 @@ def read(d, tags=TAGS, cells=None):
         m = TIME_RE.match(it["t"].strip())
         if m:
             times.append((f"{m.group(1)}:{m.group(2)}", it["x"] + it["w"] / 2, it["y"] + it["h"] / 2))
+    # A match time only counts in the "Out at" row. Elsewhere it is something else that looks like one:
+    # a port label such as "P3 tag" has been misread as "P3.00".
+    if "out" in rows and rows.get("_step"):
+        lx = min((it["x"] for it in items if re.sub(r"[^a-z]", "", it["t"].lower()) in ("kos", "falls", "sds", "outat")), default=0.0)
+        in_row = [t for t in times if abs(t[2] - rows["out"]) <= min(rows["_step"] * 1.2 + 0.15 * abs(t[1] - lx), rows["_step"] * 2.5)]
+        times = in_row
     if labels_seen < 2 and not times:
         # No stat rows at all: the victory splash (or not a results screen).
         out["screen"] = "victory" if found else "other"
