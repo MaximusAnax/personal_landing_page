@@ -386,7 +386,7 @@
     chrome("log");
     const canScan = state.config.scan && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
     app.innerHTML = `<h1>Log a game</h1>
-      <p class="lede">1v1, no items, three stocks. Scan while the stats screen is still up.</p>
+      <p class="lede">One on one, no items, three stocks. Scan while the stats screen is still up.</p>
       ${canScan ? `<button class="btn go big" type="button" id="scan">${icon("camera")}Scan the results screen<small>Hold your phone up to the TV</small></button>` : ""}
       <button class="btn ${canScan ? "" : "go big"}" type="button" id="manual">${icon("pencil")}Type it in</button>
       ${canScan ? "" : `<p class="muted small">Scanning is not available right now, so results are typed in.</p>`}
@@ -1022,7 +1022,7 @@
     return `<div class="card progress" id="installcard">
       <span class="emblem">${icon("plus")}</span>
       <div style="flex:1;min-width:0"><div class="t">Put this on your Home Screen</div><div class="s">Opens like an app, one tap away.</div></div>
-      <a class="btn go" style="width:auto;margin:0;min-height:40px;padding:8px 14px" href="#/install">Show me</a></div>`;
+      <a class="btn go" style="width:auto;margin:0;min-height:48px;padding:8px 14px" href="#/install">Show me</a></div>`;
   }
 
   // The screen a phone sees when it has no key: in a browser tab, or in a Home Screen copy
