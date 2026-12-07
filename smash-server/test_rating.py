@@ -43,7 +43,7 @@ class PointsTest(unittest.TestCase):
 class LeagueTest(unittest.TestCase):
     def test_bands(self):
         names = [rating.LEAGUES[rating.natural_league(r)] for r in (1250, 1399, 1400, 1500, 1699, 1700, 1900)]
-        self.assertEqual(names, ["Stage Hazard", "Stage Hazard", "Gangstahhhhhh", "Monstahhhhhh", "Moissanite Dahmins", "True Elijah", "True Elijah"])
+        self.assertEqual(names, ["Stage Hazard", "Stage Hazard", "Gangstah", "Monstah", "Moissanite Dahmins", "True Elijah", "True Elijah"])
 
     def test_promote_on_the_line_demote_only_past_the_buffer(self):
         self.assertEqual(rating.next_league(2, 1600), 3)          # crossing the line promotes

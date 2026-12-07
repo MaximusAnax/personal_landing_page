@@ -37,8 +37,8 @@ On the ongoing rating, worst to best, 100 points each:
 | League | Rating |
 | --- | --- |
 | Stage Hazard | under 1400 |
-| Gangstahhhhhh | 1400 to 1499 |
-| Monstahhhhhh | 1500 to 1599 |
+| Gangstah | 1400 to 1499 |
+| Monstah | 1500 to 1599 |
 | Moissanite Dahmins | 1600 to 1699 |
 | True Elijah | 1700 and up |
 

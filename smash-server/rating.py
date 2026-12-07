@@ -24,7 +24,7 @@ K = 32
 STOCK_BONUS = {1: 1.0, 2: 1.1, 3: 1.2}
 
 # Worst to best. The floor is the rating at which you promote into the league.
-LEAGUES = ["Stage Hazard", "Gangstahhhhhh", "Monstahhhhhh", "Moissanite Dahmins", "True Elijah"]
+LEAGUES = ["Stage Hazard", "Gangstah", "Monstah", "Moissanite Dahmins", "True Elijah"]
 LEAGUE_FLOORS = [None, 1400, 1500, 1600, 1700]
 BOTTOM_RANK_BASE = 1300    # the bottom league's three ranks cover 1300-1399; below that is rank 1
 DEMOTE_BUFFER = 25         # you drop a league only this far below its floor
