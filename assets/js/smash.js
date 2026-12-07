@@ -434,7 +434,10 @@
           // keeping whatever had already been read steadily.
           stopCamera();
           const kept = consensus();
-          draft = kept ? toDraft(kept, null, "partial", problem.message) : newDraft({ note: problem.message });
+          const why = problem.status === 0
+            ? "The server cannot be reached, so the screen cannot be scanned. Type the result in: it is saved on this phone and sent when the server is back."
+            : problem.message;
+          draft = kept ? toDraft(kept, null, "partial", why) : newDraft({ note: why });
           return renderLog();
         }
         await wait(SCAN_GAP_MS);
