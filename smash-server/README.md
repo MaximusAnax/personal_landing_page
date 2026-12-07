@@ -14,12 +14,12 @@ The server is built to the "public tools" rule for the Mac mini.
 
 | Endpoint | In | Out |
 | --- | --- | --- |
-| `POST /read` | one camera frame | the fields read from it; nothing is stored |
+| `POST /read` | one camera frame | the fields read from it; the image is never stored |
 | `POST /games` | one game record | an acknowledgement with that game's result |
 | `POST /resolve` | one game id and an action | an acknowledgement |
 
 - **One folder, no credentials.** Everything lives under `smash-server/`. The passcode is kept only as a SHA-256 hash. Nothing is pushed anywhere by this process.
-- **No image is ever written to disk.**
+- **No image is ever written to disk.** The text the reader recognised in each frame is logged (see "Scan log"), so the reader can be improved from real scans.
 - **It binds to one address** (`127.0.0.1` by default) and refuses to bind to all interfaces.
 
 Publishing `data/export/public/` to the static host is a separate job in a different account. It is **not written yet**: `publish_export.sh` is a marked placeholder. Until it exists, the boards on the site do not update.
@@ -75,16 +75,49 @@ Week and Month count only games played after the launch placement.
 
 ## Reading the results screen
 
-`reader.py` is the one interface: image in, fields out. `READER` picks what sits behind it: `none`, or `command` (any program that takes image bytes on stdin and prints JSON). The reader in use is a macOS text-recognition program, `smash_reader`, which lives outside this repo. Local vision models were tried on 54 real photos and failed, so there is no model reader.
+`reader.py` is the one interface: image in, fields out. `READER` picks what sits behind it: `none`, or `command` (any program that takes image bytes on stdin and prints JSON). Local vision models were tried on 54 real photos and failed, so there is no model reader.
 
-A single frame is not trusted. The page sends frames one after another (1920 pixels on the long side) and accepts a result only when three complete reads in a row agree on winner, loser, stocks and "Out at" time. The server passes the tags it knows to the reader as `SMASH_TAGS`.
+The reader in use is in `reader_ocr/`. It uses the text recognition built into macOS, in two steps: read the whole frame, then look closely at each number cell (text recognition alone never returns a lone "0", and every three-stock win needs zeros).
+
+| File | What it is |
+| --- | --- |
+| `ocr.swift` | The text-recognition helper. Build it on the machine that runs it: `swiftc -O ocr.swift -o ocr`. The built `ocr` is not committed. |
+| `read_screen.py` | Turns the recognised text into a result. |
+| `smash_reader` | The command to set as `READER_CMD`. |
+
+The reader has no built-in list of tags. The server passes the tags it knows (players so far plus `LAUNCH_ROSTER`) as `SMASH_TAGS`.
+
+A single frame is not trusted. The page works like this, with settings taken from a live test on a phone:
+
+- It asks the camera for its sharpest picture, sends only what the preview shows (the 16:9 box), scaled to 1920 wide. Held upright, most of a phone's frame is wall around the TV.
+- It locks a result when the same complete result (winner, loser, stocks, "Out at" time) has been read 3 times and is at least 3 times as common as any other complete result. A frame that misses a field resets nothing.
+- There is a Stop button and a 45-second limit. After either, the page offers the best partial read: per field, the most common value, only if seen at least twice and at least twice as often as the runner-up.
+- The clock starts when the person starts scanning, which is often before the stats are up.
 
 Rules built in from real screens:
 
 - Stocks left = 3 minus the winner's falls minus the winner's self-destructs, never from KOs.
 - Match length is the loser's "Out at" time.
 - The victory screen is refused with a message telling the player what to do.
+- A game against a CPU is refused: CPU games aren't ranked.
 - The reader never guesses: anything it did not see comes back empty for the person to fill in.
+
+## Scan log
+
+For tuning the reader, the server appends plain text lines to `data/logs/scans-YYYY-MM.jsonl`. It never holds an image.
+
+- One line per frame read: time, the scan id and frame number from the page, frame size, reader seconds, the reader's JSON (with the recognised text and its positions) and the fields sent back.
+- One line per submitted game: what the scan read, what was submitted, and which fields the person changed.
+
+The log holds player tags, so it stays on the mini and is never published. A busy scan writes about 60 lines. Set `SCAN_LOG=0` to turn it off. Old months are not deleted automatically.
+
+## Limits
+
+| Endpoint | Per caller | Overall |
+| --- | --- | --- |
+| `/read` | 120 a minute | 300 a minute |
+| `/games`, `/resolve` | 20 per 10 minutes | 100 per 10 minutes |
+| Wrong passcode | 10 per 10 minutes | 50 per 10 minutes |
 
 ## Settings
 
@@ -99,6 +132,7 @@ Everything is under `DATA_DIR` (default `smash-server/data/`, ignored by git):
 | `smash.db` | The database: players, games, proposals. |
 | `export/public/<EXPORT_KEY>/` | `state.json` and the weekly and monthly recap text. Publish `export/public/` as it is. |
 | `export/private/log.json` | The whole log as plain JSON. For backup only; never publish it. |
+| `logs/` | The scan log, one file per month. Text only. Never publish it. |
 | `backups/` | One database copy per day, the last 30 kept. |
 
 ## Tests

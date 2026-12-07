@@ -5,7 +5,8 @@ Shaped as a small public tool: it runs from this one folder, reaches no other fi
 no credentials, never stores an image, and exposes three narrow endpoints, each rate
 limited and each checking the house passcode:
 
-  POST /read     one camera frame in, the read fields out. Nothing stored.
+  POST /read     one camera frame in, the read fields out. The image is never stored;
+                 the text the reader recognised is logged so the reader can be improved.
   POST /games    one game record in, an acknowledgement (with that game's result) out.
   POST /resolve  one game id and an action in (dispute, propose, approve, reject), an
                  acknowledgement out.
@@ -76,14 +77,17 @@ DUPLICATE_MINUTES = 10      # identical tags, Out-at and stats inside this windo
 ASK_MINUTES = 3             # no stats to compare, same players and winner inside this window: ask
 MAX_BODY = 3 * 1024 * 1024
 TAG_RE = re.compile(r"^[^\x00-\x1f]{1,20}$")
-# (requests, seconds) per caller for each endpoint; the whole endpoint allows five times that.
-# A scan sends a few frames a second until three reads agree, so /read allows a steady stream.
-LIMITS = {"read": (150, 60), "games": (20, 600), "resolve": (20, 600), "badcode": (10, 600)}
+# (requests per caller, seconds, requests overall) for each endpoint.
+# A real scan sends about 1.3 frames a second for up to 45 seconds, so /read allows a steady stream.
+LIMITS = {"read": (120, 60, 300), "games": (20, 600, 100), "resolve": (20, 600, 100), "badcode": (10, 600, 50)}
+# One line of text per frame read and per game submitted, for tuning the reader. Never an image.
+SCAN_LOG = os.environ.get("SCAN_LOG", "1") != "0"
 
 DB_PATH = DATA_DIR / "smash.db"
 PUBLIC_DIR = DATA_DIR / "export" / "public" / (EXPORT_KEY or "unset")   # publish export/public/ as it is
 PRIVATE_DIR = DATA_DIR / "export" / "private"   # the full log, for backup only
 BACKUP_DIR = DATA_DIR / "backups"
+LOG_DIR = DATA_DIR / "logs"
 write_lock = threading.Lock()
 
 SCHEMA = """
@@ -131,7 +135,7 @@ def db():
 
 
 def init():
-    for d in (DATA_DIR, PUBLIC_DIR, PRIVATE_DIR, BACKUP_DIR):
+    for d in (DATA_DIR, PUBLIC_DIR, PRIVATE_DIR, BACKUP_DIR, LOG_DIR):
         d.mkdir(parents=True, exist_ok=True)
     conn = db()
     conn.executescript(SCHEMA)
@@ -147,10 +151,10 @@ _hits_lock = threading.Lock()
 
 def allow(bucket, caller):
     """True if this caller may use this endpoint now. Records the request."""
-    count, window = LIMITS[bucket]
+    count, window, overall = LIMITS[bucket]
     now = time.monotonic()
     with _hits_lock:
-        for key, cap in (((bucket, caller), count), ((bucket, "*"), count * 5)):
+        for key, cap in (((bucket, caller), count), ((bucket, "*"), overall)):
             q = _hits[key]
             while q and now - q[0] > window:
                 q.popleft()
@@ -592,6 +596,65 @@ def export():
         print("export failed:", repr(e), file=sys.stderr)
 
 
+# ---------- scan log ----------
+
+_log_lock = threading.Lock()
+READ_FIELDS = ("winner", "loser", "stocks", "duration_s")
+
+
+def scan_log(entry):
+    """Append one line of text to this month's scan log. Never raises, never holds an image."""
+    if not SCAN_LOG:
+        return
+    try:
+        now = now_utc()
+        line = json.dumps({"t": iso(now), **entry}, ensure_ascii=False)
+        with _log_lock:
+            with open(LOG_DIR / f"scans-{now.strftime('%Y-%m')}.jsonl", "a") as f:
+                f.write(line + "\n")
+    except Exception as e:
+        print("scan log failed:", repr(e), file=sys.stderr)
+
+
+def scan_meta(body):
+    """What the page says about the scan a request belongs to. Short, plain values only."""
+    s = body.get("scan") if isinstance(body.get("scan"), dict) else {}
+    sid = str(s.get("id") or "")
+    out = {"scan": sid if re.fullmatch(r"[A-Za-z0-9_-]{1,40}", sid) else None}
+    for k in ("frame", "frames"):
+        if isinstance(s.get(k), int) and 0 <= s[k] < 100000:
+            out[k] = s[k]
+    for k in ("size", "camera"):
+        if re.fullmatch(r"\d{1,5}x\d{1,5}", str(s.get(k) or "")):
+            out[k] = s[k]
+    if isinstance(s.get("seconds"), (int, float)) and 0 <= s["seconds"] < 3600:
+        out["seconds"] = round(s["seconds"], 1)
+    if s.get("outcome") in ("locked", "partial"):
+        out["outcome"] = s["outcome"]
+    return out, s
+
+
+def game_log_entry(body, out):
+    """The line for one submitted game: what the scan read, what was sent, and what the person changed."""
+    meta, s = scan_meta(body)
+    p1, p2, winner = (" ".join(str(body.get(k) or "").split()) for k in ("p1", "p2", "winner"))
+    sent = {"winner": winner, "loser": p2 if winner.lower() == p1.lower() else p1,
+            "stocks": body.get("stocks"), "duration_s": body.get("duration_s")}
+    entry = {"kind": "game", **meta, "game_id": out.get("game_id"), "duplicate": bool(out.get("duplicate")),
+             "submitted": sent, "read": None, "changed": None}
+    r = s.get("read") if isinstance(s.get("read"), dict) else None
+    if r is not None:
+        read = {}
+        for k in READ_FIELDS:
+            v = r.get(k)
+            read[k] = (v if isinstance(v, int) and 0 <= v < 3600 else None) if k in ("stocks", "duration_s") \
+                else (" ".join(str(v).split())[:20] if v else None)
+        differs = lambda a, b: (str(a).lower() != str(b).lower()) if isinstance(a, str) and isinstance(b, str) else a != b
+        entry["read"] = read
+        entry["changed"] = {k: [read[k], sent[k]] for k in READ_FIELDS if differs(read[k], sent[k])}
+    return entry
+
+
 # ---------- http ----------
 
 def decode_image(data_url):
@@ -674,17 +737,27 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "The request was not valid JSON.")
 
             if bucket == "read":
+                image = decode_image(body.get("image"))
+                conn = db()
                 try:
-                    image = decode_image(body.get("image"))
-                    conn = db()
-                    try:
-                        tags = [r["tag"] for r in conn.execute("SELECT tag FROM players ORDER BY id")]
-                    finally:
-                        conn.close()
-                    tags += [t for t in LAUNCH_ROSTER if t.lower() not in {x.lower() for x in tags}]
-                    return self.send(200, reader.read_frame(image, tags))
+                    tags = [r["tag"] for r in conn.execute("SELECT tag FROM players ORDER BY id")]
+                finally:
+                    conn.close()
+                tags += [t for t in LAUNCH_ROSTER if t.lower() not in {x.lower() for x in tags}]
+                entry = {"kind": "read", **scan_meta(body)[0], "bytes": len(image)}
+                started = time.monotonic()
+                try:
+                    raw = reader.read_raw(image, tags, debug=SCAN_LOG)
+                    entry.update(secs=round(time.monotonic() - started, 2), reader=raw)
+                    fields = reader.normalize({k: v for k, v in raw.items() if k != "debug_text"})
+                    entry["result"] = {k: fields[k] for k in ("p1", "p2", "winner", "stocks", "duration_s", "missing")}
+                    return self.send(200, fields)
                 except reader.ReadError as e:
-                    raise ApiError(e.status, e.message)
+                    entry.setdefault("secs", round(time.monotonic() - started, 2))
+                    entry["refused"] = e.code or e.status
+                    raise ApiError(e.status, e.message, {"code": e.code} if e.code else None)
+                finally:
+                    scan_log(entry)
             with write_lock:
                 conn = db()
                 try:
@@ -692,6 +765,8 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     conn.close()
                 export()
+            if bucket == "games":
+                scan_log(game_log_entry(body, out))
             self.send(200, {"ok": True, **out})
         except ApiError as e:
             self.send(e.status, {"error": e.message, **e.extra})

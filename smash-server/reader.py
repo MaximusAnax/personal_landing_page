@@ -3,14 +3,16 @@
 Which reader does the work is a setting, because it is still being decided:
   READER=none      scanning is off; people type the result
   READER=command   an external program (READER_CMD): image bytes on stdin, JSON on stdout.
-                   The macOS text-recognition reader (smash_reader) plugs in here.
+                   The macOS text-recognition reader in reader_ocr/ (smash_reader) plugs in here.
 (Local vision models were tried on 54 real photos and failed, so there is no model reader.)
 
 Every reader returns the same raw shape, and normalize() turns it into the fields the
 page shows:
   {"screen": "stats" | "victory" | "detail" | "other",
    "players": [{"tag", "character", "place", "kos", "falls", "sds", "out_at"}, ...],
-   "missing": [...], "stocks_left": 1-3 or null}
+   "missing": [...], "notes": [...], "stocks_left": 1-3 or null}
+With SMASH_DEBUG=1 the reader also returns "debug_text" (recognised text and positions,
+never the image); the server asks for it only to write its scan log.
 "players" may be empty when the reader could not name both players; it never guesses.
 A number it did not see is null. "character" may always be null.
 """
@@ -21,9 +23,9 @@ import shlex
 import subprocess
 
 class ReadError(Exception):
-    def __init__(self, status, message):
+    def __init__(self, status, message, code=None):
         super().__init__(message)
-        self.status, self.message = status, message
+        self.status, self.message, self.code = status, message, code
 
 
 def _int(v):
@@ -48,13 +50,15 @@ def normalize(raw):
         raise ReadError(502, "The screen could not be read. Type the result in.")
     screen = raw.get("screen")
     if screen in ("splash", "victory"):
-        raise ReadError(422, "That is the victory screen. Press A to reach the stats, then scan again.")
+        raise ReadError(422, "That is the victory screen. Press A to reach the stats, then scan again.", "victory")
     if screen == "detail":
-        raise ReadError(422, "A panel is in detail view, which hides the time. Switch it back, then scan again.")
+        raise ReadError(422, "A panel is in detail view, which hides the time. Switch it back, then scan again.", "detail")
     declared = [str(m).lower() for m in (raw.get("missing") or [])]
+    if "human opponent" in declared:
+        raise ReadError(422, "One player is a CPU. CPU games aren't ranked, so there is nothing to log.", "cpu")
     players = [p for p in (raw.get("players") or []) if isinstance(p, dict)]
     if screen != "stats" or "stats screen" in declared or len(players) not in (0, 2):
-        raise ReadError(422, "That does not look like a 1v1 results screen. Scan again or type the result in.")
+        raise ReadError(422, "That does not look like a 1v1 results screen. Scan again or type the result in.", "other")
 
     out = {"p1": None, "p2": None, "char1": None, "char2": None, "winner": None, "stocks": None,
            "duration_s": None, "stats": {}}
@@ -62,6 +66,7 @@ def normalize(raw):
         # The reader saw the stats screen but could not name both players. Hand back an
         # empty form for the person to fill in rather than a guess.
         out["missing"] = ["p1", "p2", "winner", "stocks", "duration_s"]
+        out["why"] = declared[0][:20] if declared else None
         return out
     for i, p in enumerate(players, 1):
         out[f"p{i}"] = _text(p.get("tag"), 20)
@@ -88,10 +93,12 @@ def normalize(raw):
             out["stocks"] = left if left in (1, 2, 3) else None
         out["duration_s"] = outs[1 - w]
     out["missing"] = [k for k in ("p1", "p2", "winner", "stocks", "duration_s") if out[k] is None]
+    # The reader's own word for what it could not see ("tags", "stocks", "out at"), for the page's hint.
+    out["why"] = declared[0][:20] if declared else None
     return out
 
 
-def _command(image, tags):
+def _command(image, tags, debug=False):
     cmd = os.environ.get("READER_CMD", "")
     if not cmd:
         raise ReadError(503, "Scanning is not set up on the server. Type the result in.")
@@ -100,6 +107,8 @@ def _command(image, tags):
     names = [t for t in (tags or []) if "," not in t]
     if names:
         env["SMASH_TAGS"] = ",".join(names)
+    if debug:
+        env["SMASH_DEBUG"] = "1"
     done = subprocess.run(shlex.split(cmd), input=image, capture_output=True, timeout=60, env=env)
     return json.loads(done.stdout)
 
@@ -108,12 +117,19 @@ def enabled():
     return os.environ.get("READER", "none") == "command" and bool(os.environ.get("READER_CMD"))
 
 
-def read_frame(image, tags=None):
-    """Image bytes in, normalized fields out. `tags` are the player tags the server knows."""
+def read_raw(image, tags=None, debug=False):
+    """Image bytes in, the reader's own JSON out. `tags` are the player tags the server knows."""
     if not enabled():
         raise ReadError(503, "Scanning is not set up on the server. Type the result in.")
     try:
-        raw = _command(image, tags)
+        raw = _command(image, tags, debug)
     except Exception:
         raise ReadError(502, "The screen could not be read. Type the result in.")
-    return normalize(raw)
+    if not isinstance(raw, dict):
+        raise ReadError(502, "The screen could not be read. Type the result in.")
+    return raw
+
+
+def read_frame(image, tags=None):
+    """Image bytes in, normalized fields out."""
+    return normalize(read_raw(image, tags))

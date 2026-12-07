@@ -149,6 +149,15 @@ class ReaderTest(unittest.TestCase):
         out = reader.normalize(raw)
         self.assertEqual((out["stocks"], out["char1"], out["missing"]), (1, None, []))
 
+    def test_a_cpu_opponent_is_refused_as_not_ranked(self):
+        with self.assertRaises(reader.ReadError) as ctx:
+            reader.normalize({"screen": "stats", "players": [], "missing": ["human opponent", "tags"]})
+        self.assertEqual(ctx.exception.code, "cpu")
+        self.assertIn("CPU games aren't ranked", ctx.exception.message)
+
+    def test_the_readers_own_reason_is_passed_on_for_the_hint(self):
+        self.assertEqual(reader.normalize({"screen": "stats", "players": [], "missing": ["tags"]})["why"], "tags")
+
     def test_missing_fields_are_listed_not_guessed(self):
         raw = self.raw()
         raw["players"][0]["falls"] = None
@@ -214,3 +223,26 @@ class DuplicateRuleTest(unittest.TestCase):
         self.conn.execute("DELETE FROM games")
         self.submit(minutes_ago=5)
         self.assertFalse(self.submit(stats=False)["duplicate"])
+
+
+class ScanLogTest(DuplicateRuleTest):
+    def test_read_limit_is_120_a_minute_per_caller_and_300_overall(self):
+        self.assertEqual(self.server.LIMITS["read"], (120, 60, 300))
+
+    def test_game_line_records_what_the_person_changed_from_the_read(self):
+        body = {"p1": "A", "p2": "B", "winner": "B", "stocks": 2, "duration_s": 150,
+                "scan": {"id": "abc123", "outcome": "partial", "frames": 40, "seconds": 45.0, "image": "x" * 50,
+                         "read": {"winner": "a", "loser": "B", "stocks": None, "duration_s": 150}}}
+        entry = self.server.game_log_entry(body, {"game_id": 7, "duplicate": False})
+        self.assertEqual(entry["changed"], {"winner": ["a", "B"], "loser": ["B", "A"], "stocks": [None, 2]})
+        self.assertEqual((entry["scan"], entry["outcome"], entry["frames"]), ("abc123", "partial", 40))
+        self.assertNotIn("x" * 50, __import__("json").dumps(entry))     # nothing unexpected is copied through
+
+    def test_typed_game_has_no_read_and_log_lines_are_appended_as_text(self):
+        entry = self.server.game_log_entry({"p1": "A", "p2": "B", "winner": "A", "stocks": 1}, {"game_id": 1})
+        self.assertIsNone(entry["read"])
+        self.server.scan_log(entry)
+        self.server.scan_log({"kind": "read", "scan": None})
+        files = list(self.server.LOG_DIR.glob("scans-*.jsonl"))
+        self.assertEqual(len(files), 1)
+        self.assertEqual(len(files[0].read_text().splitlines()), 2)

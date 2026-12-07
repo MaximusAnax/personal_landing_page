@@ -271,15 +271,20 @@
     if (scan) scan.addEventListener("click", renderScan);
   }
 
-  // Live scan. One frame is not trusted: frames are read one after another, and the result
-  // is accepted only when SCAN_NEED complete reads in a row agree on winner, loser, stocks
-  // and Out-at time. The server still sees one frame in, one read out; the agreement is here.
-  const SCAN_NEED = 3, SCAN_GAP_MS = 300, SCAN_MAX_MS = 60000, SCAN_LONG_SIDE = 1920;
+  // Live scan. One frame is not trusted: frames are read one after another and the result
+  // is accepted only when the same complete result (winner, loser, stocks, Out-at time) has
+  // been read SCAN_NEED times and is at least SCAN_LEAD times as common as any other
+  // complete result. A frame that misses a field does not reset anything. The server still
+  // sees one frame in, one read out; the agreement is here. Settings come from a live test
+  // on a phone: about 1.3 frames a second, a normal game locking in about 5 seconds.
+  const SCAN_NEED = 3, SCAN_LEAD = 3, SCAN_GAP_MS = 250, SCAN_MAX_MS = 45000, SCAN_WIDTH = 1920;
+  const SCAN_FIELDS = ["winner", "loser", "stocks", "duration_s"];
+  const SCAN_AIM = "Fill the preview with the TV screen, with both player panels and the stat rows in view.";
   const SCAN_HINTS = {
-    p1: "Can't read both player tags. Move closer, or hold the phone steadier.",
-    p2: "Can't read both player tags. Move closer, or hold the phone steadier.",
-    winner: "Can't tell who won. Make sure both panels are fully in view.",
+    tags: "Can't read both player tags. Fill the preview with the TV screen, and hold steady.",
     stocks: "Can't read the KOs and Falls numbers. Move closer so the stat rows are larger.",
+    "out at": "Can't see the \"Out at\" time. If a panel shows extra detail, flip it back.",
+    winner: "Can't tell who won. Make sure both panels are fully in view.",
     duration_s: "Can't see the \"Out at\" time. If a panel shows extra detail, flip it back.",
   };
 
@@ -289,75 +294,128 @@
       <video class="cam" id="cam" autoplay playsinline muted></video>
       <div class="stakes" aria-live="polite">
         <p class="scan-status" id="status">Opening the camera</p>
-        <p class="muted small" id="hint">Fit both player panels and the stat rows in the frame. Frames are read and thrown away; nothing is saved.</p>
+        <p class="muted small" id="hint">${SCAN_AIM} You can start before the stats are up. Frames are read and thrown away; no picture is saved.</p>
         <div class="dots" id="dots" aria-hidden="true"></div>
         <div><span class="muted">Winner</span><b id="f_w">–</b></div>
         <div><span class="muted">Loser</span><b id="f_l">–</b></div>
         <div><span class="muted">Stocks left</span><b class="num" id="f_s">–</b></div>
         <div><span class="muted">Out at</span><b class="num" id="f_t">–</b></div>
       </div>
-      <button class="btn" type="button" id="partial" hidden>Use what was read and fill in the rest</button>
+      <button class="btn" type="button" id="stop" hidden>Stop</button>
+      <button class="btn go" type="button" id="partial" hidden>Use what was read and fill in the rest</button>
+      <button class="btn" type="button" id="again" hidden>Scan again</button>
       <button class="btn" type="button" id="manual">Type it in instead</button>`;
     const el = (id) => document.getElementById(id);
     const video = el("cam");
     const status = (text, cls) => { el("status").textContent = text; el("status").className = "scan-status " + (cls || ""); };
     const dots = (n) => { el("dots").innerHTML = Array.from({ length: SCAN_NEED }, (_, i) => `<span class="${i < n ? "on" : ""}"></span>`).join(""); };
+    const show = (f) => {
+      el("f_w").textContent = f.winner || "–"; el("f_l").textContent = f.loser || "–";
+      el("f_s").textContent = f.stocks ?? "–"; el("f_t").textContent = mmss(f.duration_s) || "–";
+    };
     const known = (t) => (findPlayer(t) || {}).tag || t || "";
-    const toDraft = (s, note) => newDraft({
-      p1: known(s.p1), p2: known(s.p2), winner: known(s.winner), stocks: s.stocks, length: mmss(s.duration_s),
-      char1: s.char1, char2: s.char2, stats: s.stats, note,
+    const scanId = Math.random().toString(36).slice(2, 12);
+    let frames = 0, started = 0, best = null;
+    const toDraft = (f, stats, outcome, note) => newDraft({
+      p1: known(f.winner), p2: known(f.loser), winner: known(f.winner), stocks: f.stocks, length: mmss(f.duration_s),
+      char1: f.char1 || null, char2: f.char2 || null, stats: stats || null, note,
+      // Sent with the game so the server can log what the person changed from the read.
+      scan: { id: scanId, outcome, frames, seconds: +((Date.now() - started) / 1000).toFixed(1),
+        read: { winner: f.winner || null, loser: f.loser || null, stocks: f.stocks ?? null, duration_s: f.duration_s ?? null } },
     });
-    let last = null;
     el("manual").addEventListener("click", () => { draft = newDraft(); renderLog(); });
-    el("partial").addEventListener("click", () => { draft = toDraft(last, "Some fields could not be read. Fill them in from the screen."); renderLog(); });
+    el("again").addEventListener("click", renderScan);
+    el("partial").addEventListener("click", () => {
+      if (best) { draft = toDraft(best, null, "partial", "Some fields could not be read. Fill them in from the screen."); renderLog(); }
+    });
     dots(0);
 
     let stream;
     try {
+      // Ask for the sharpest picture the camera has: the text on a TV across the room is small.
       stream = await navigator.mediaDevices.getUserMedia({ audio: false,
-        video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
     } catch (e) {
       status("Camera blocked", "down");
       el("hint").textContent = "Allow camera access for this page, or type the result in.";
       return;
     }
-    if (!document.getElementById("cam")) { stream.getTracks().forEach((t) => t.stop()); return; }   // left this screen meanwhile
+    if (document.getElementById("cam") !== video) { stream.getTracks().forEach((t) => t.stop()); return; }   // left this screen meanwhile
     camera = stream;
     video.srcObject = stream;
     status("Looking for the results screen", "warn");
+    el("stop").hidden = false;
 
     const canvas = document.createElement("canvas");
+    let sent = "", cam = "";
     const grab = () => {
-      const w = video.videoWidth, h = video.videoHeight;
-      if (!w) return null;
-      const scale = Math.min(1, SCAN_LONG_SIDE / Math.max(w, h));
-      canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
-      canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+      const vw = video.videoWidth, vh = video.videoHeight;
+      if (!vw) return null;
+      // Send what the preview shows (the 16:9 box, cropped the way the page crops it), not the
+      // whole sensor frame: held upright, most of a phone's frame is wall around the TV.
+      const box = 16 / 9;
+      let sw = vw, sh = vh;
+      if (vw / vh > box) sw = Math.round(vh * box); else sh = Math.round(vw / box);
+      const k = Math.min(1, SCAN_WIDTH / sw);
+      canvas.width = Math.round(sw * k); canvas.height = Math.round(sh * k);
+      canvas.getContext("2d").drawImage(video, Math.round((vw - sw) / 2), Math.round((vh - sh) / 2), sw, sh, 0, 0, canvas.width, canvas.height);
+      sent = canvas.width + "x" + canvas.height; cam = vw + "x" + vh;
       return canvas.toDataURL("image/jpeg", 0.85);
     };
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-    const key = (s) => [String(s.winner).toLowerCase(), [s.p1, s.p2].map((t) => String(t).toLowerCase()).sort().join("|"), s.stocks, s.duration_s].join("/");
-    const started = Date.now();
-    let streak = 0, streakKey = null;
-
-    while (camera === stream) {     // chrome() clears `camera` when the person leaves this screen
-      if (Date.now() - started > SCAN_MAX_MS) {
-        stopCamera();
-        status("Stopped scanning", "warn");
-        el("hint").textContent = "No steady read after a minute. Type the result in, or go back and scan again.";
-        return;
+    const fieldsOf = (s) => ({ winner: s.winner, loser: s.winner ? (same(s.winner, s.p1) ? s.p2 : s.p1) : null,
+      stocks: s.stocks, duration_s: s.duration_s });
+    const sig = (f) => SCAN_FIELDS.map((k) => String(f[k]).toLowerCase()).join("/");
+    const seen = {}, tally = {};     // complete results by signature; every value seen, per field
+    const consensus = () => {
+      // Per field, the most common value, only if seen twice and twice as often as the runner-up,
+      // so one odd frame cannot put a wrong name on screen.
+      const out = {};
+      let any = false;
+      for (const k of SCAN_FIELDS) {
+        const e = Object.values(tally[k] || {}).sort((a, b) => b.n - a.n);
+        out[k] = e.length && e[0].n >= 2 && (e.length < 2 || e[0].n >= 2 * e[1].n) ? e[0].v : null;
+        any = any || out[k] != null;
       }
+      if (out.winner && same(out.winner, out.loser)) out.loser = null;
+      return any ? out : null;
+    };
+    const stopScan = (why) => {
+      stopCamera();
+      el("stop").hidden = true; el("again").hidden = false; dots(0);
+      best = consensus();
+      const head = why === "timeout" ? "No steady read after 45 seconds" : "Stopped";
+      if (best) {
+        show(best);
+        const gaps = [["winner", "winner"], ["loser", "loser"], ["stocks", "stocks left"], ["duration_s", "Out at time"]]
+          .filter(([k]) => best[k] == null).map(([, n]) => n);
+        status(head, "warn");
+        el("hint").textContent = gaps.length ? `The best read so far is shown. Not read: ${gaps.join(", ")}.` : "The best read so far is shown. Check it against the screen.";
+        el("partial").hidden = false;
+      } else {
+        show({});
+        status(why === "timeout" ? "Nothing read after 45 seconds" : "Stopped", "warn");
+        el("hint").textContent = "Nothing was read. Scan again, or type the result in.";
+      }
+    };
+    el("stop").addEventListener("click", () => { if (camera === stream) stopScan("stopped"); });
+    started = Date.now();            // the clock starts when scanning starts, often before the stats are up
+
+    while (camera === stream) {     // chrome() and stopScan() clear `camera`
+      if (Date.now() - started > SCAN_MAX_MS) return stopScan("timeout");
       const image = grab();
       if (!image) { await wait(200); continue; }
+      frames++;
       let s = null, problem = null;
-      try { s = await api("/read", { image }); } catch (e) { problem = e; }
+      try { s = await api("/read", { image, scan: { id: scanId, frame: frames, size: sent, camera: cam } }); } catch (e) { problem = e; }
       if (camera !== stream) return;
       if (problem) {
         if (problem.status === 401) return renderLogStart();
-        streak = 0; streakKey = null; dots(0);
         if (problem.status === 422) {
-          status("Wrong screen", "down");
-          el("hint").textContent = problem.message;
+          // Expected while the stats are not up yet, so no alarm unless it is a screen that will never work.
+          const cpu = problem.code === "cpu";
+          status(cpu ? "CPU games aren't ranked" : problem.code === "other" ? "Looking for the results screen" : "Not the stats screen yet", cpu ? "down" : "warn");
+          el("hint").textContent = problem.code === "other" ? SCAN_AIM : problem.message;
         } else if (problem.status === 429) {
           status("Pausing for a moment", "warn");
           el("hint").textContent = "Too many frames at once. Scanning resumes in a few seconds.";
@@ -370,27 +428,31 @@
         await wait(SCAN_GAP_MS);
         continue;
       }
-      last = s;
-      const loser = s.winner ? (same(s.winner, s.p1) ? s.p2 : s.p1) : null;
-      el("f_w").textContent = s.winner || "–"; el("f_l").textContent = loser || "–";
-      el("f_s").textContent = s.stocks ?? "–"; el("f_t").textContent = mmss(s.duration_s) || "–";
-      el("partial").hidden = !(s.p1 && s.p2);
+      const f = fieldsOf(s);
+      for (const k of SCAN_FIELDS) {
+        if (f[k] == null) continue;
+        const slot = ((tally[k] = tally[k] || {})[String(f[k]).toLowerCase()] ||= { v: f[k], n: 0 });
+        slot.n++;
+      }
+      show(f);
       if (!s.missing.length) {
-        const k = key(s);
-        streak = k === streakKey ? streak + 1 : 1;
-        streakKey = k;
-        dots(streak);
-        if (streak >= SCAN_NEED) {
+        const k = sig(f);
+        seen[k] = (seen[k] || 0) + 1;
+        const others = Object.entries(seen).reduce((m, [key, n]) => (key === k ? m : Math.max(m, n)), 0);
+        dots(Math.min(seen[k], SCAN_NEED));
+        if (seen[k] >= SCAN_NEED && seen[k] >= SCAN_LEAD * others) {
           stopCamera();
-          draft = toDraft(s, `${SCAN_NEED} reads in a row agreed. Check it against the screen, then submit.`);
+          const flip = !same(s.winner, s.p1);     // the draft lists the winner first
+          const st = s.stats && s.stats.p1 ? (flip ? { p1: s.stats.p2, p2: s.stats.p1 } : s.stats) : null;
+          draft = toDraft(Object.assign(f, { char1: flip ? s.char2 : s.char1, char2: flip ? s.char1 : s.char2 }), st, "locked",
+            `${SCAN_NEED} matching reads. Check it against the screen, then submit.`);
           return renderLog();
         }
         status("Reading… hold still", "warn");
         el("hint").textContent = "Got a full read, checking it against the next frames.";
       } else {
-        streak = 0; streakKey = null; dots(0);
         status("Looking for the results screen", "warn");
-        el("hint").textContent = SCAN_HINTS[s.missing[0]] || "Fit both player panels and the stat rows in the frame.";
+        el("hint").textContent = SCAN_HINTS[s.why] || SCAN_HINTS[s.missing.find((m) => SCAN_HINTS[m])] || SCAN_AIM;
       }
       await wait(SCAN_GAP_MS);
     }
@@ -461,6 +523,7 @@
     const body = Object.assign(d.body, {
       p1, p2, winner: same(d.winner, p1) ? p1 : p2, stocks: d.stocks, duration_s: duration,
       char1: d.char1, char2: d.char2, stats: d.stats, logged_by: me() || null, not_duplicate: !!notDuplicate,
+      scan: d.scan || null,
     });
     button.disabled = true;
     try {
