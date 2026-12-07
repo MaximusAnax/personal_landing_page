@@ -10,10 +10,29 @@
   // The board file sits at an address with a long random part. That part is not in this
   // page or the repo: it arrives in the link people are sent (…/smash/#k=KEY) and is then
   // remembered on the phone.
-  const keyInLink = location.hash.match(/^#k=([A-Za-z0-9_-]{3,})$/);
+  // A copy of the page saved to the iPhone Home Screen keeps its own storage, apart from
+  // Safari's, and opens at the address it was saved from. What iOS keeps of that address is
+  // only certain for the path and the query string, so the Home Screen copy is saved from a
+  // real address of the form …/smash/?install=1&k=KEY&u=TAG (see renderInstall). The key
+  // and the player's tag then arrive again every time it opens, whatever happened to its
+  // storage. A key in the query string is sent to the site's host when the page loads; that
+  // is accepted for the Home Screen copy, where nothing else is reliable.
+  const KEY_RE = /#k=([A-Za-z0-9_-]{3,})(?:&u=([^&#\s]{1,60}))?/;
+  // True when running from the Home Screen icon rather than in a browser tab.
+  const STANDALONE = navigator.standalone === true || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+  const query = new URLSearchParams(location.search);
+  const hashKey = location.hash.match(new RegExp("^" + KEY_RE.source + "$"));
+  const queryKey = /^[A-Za-z0-9_-]{3,}$/.test(query.get("k") || "") ? [null, query.get("k"), query.get("u") || ""] : null;
+  const keyInLink = hashKey ? [null, hashKey[1], hashKey[2] ? decodeURIComponent(hashKey[2]) : ""] : queryKey;
+  // In a browser tab, the install address shows the "Add to Home Screen" steps and must stay
+  // in the address bar while they are followed. Anywhere else the key is taken out at once.
+  let installMode = !!(queryKey && query.get("install") && !STANDALONE);
   if (keyInLink) {
-    try { localStorage.setItem("smash.key", JSON.stringify(keyInLink[1])); } catch (e) { /* private mode */ }
-    history.replaceState(null, "", location.pathname + "#/");
+    try {
+      localStorage.setItem("smash.key", JSON.stringify(keyInLink[1]));
+      if (keyInLink[2] && localStorage.getItem("smash.me") === null) localStorage.setItem("smash.me", JSON.stringify(keyInLink[2].slice(0, 20)));
+    } catch (e) { /* private mode */ }
+    if (!installMode) history.replaceState(null, "", location.pathname + "#/");
   }
   const KEY = (keyInLink && keyInLink[1]) || (() => { try { return JSON.parse(localStorage.getItem("smash.key")); } catch (e) { return null; } })() || (LOCAL ? "dev" : "");
   const TEMPLATE = LOCAL ? "http://localhost:8642/export/{key}/state.json" : (document.body.dataset.state || "");
@@ -31,6 +50,7 @@
 
   let state = store.get("state", null);
   let stale = false;       // true when the board file could not be fetched and a saved copy is shown
+  let badKey = false;      // true when the host says there is no board at this key
   let notice = "";
   let draft = null;        // the game being logged
   let lastResult = null;   // what the "done" screen shows
@@ -58,6 +78,7 @@
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.500 20a6.500 6.500 0 0 1 13 0M16 4.600a3.500 3.500 0 0 1 0 6.800M18 14.500a6.500 6.500 0 0 1 3.500 5.500"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
     chev: '<path d="M9 6l6 6-6 6"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
     pencil: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>',
     flame: '<path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-9z"/>',
     shield: '<path d="M12 3l8 3v6c0 4.500-3.200 7.800-8 9-4.800-1.200-8-4.500-8-9V6z"/>',
@@ -107,6 +128,7 @@
   async function refresh() {
     try {
       const res = await fetch(STATE_URL, { cache: "no-store" });
+      badKey = res.status === 404;
       if (!res.ok) throw new Error("bad status");
       state = await res.json();
       stale = false;
@@ -204,6 +226,8 @@
     whoBtn.innerHTML = me() ? `${avatar(me())}<span class="t">${esc(me())}</span>` : "Who are you?";
   }
   whoBtn.addEventListener("click", () => { location.hash = "#/me"; });
+  // Tapping the name at the top fetches the boards again: a Home Screen app has no reload button.
+  document.querySelector(".brand").addEventListener("click", () => { if (/^#\/?$/.test(location.hash || "#/")) start(); });
 
   // Logging and disputes need the house code; reading the boards does not.
   function needCode(msg) {
@@ -329,7 +353,7 @@
       month: "Everyone starts level each month. Only this month's games count.",
       alltime: "Ongoing rating from every game since placement.",
     }[boardKind];
-    app.innerHTML = `
+    app.innerHTML = `${installCardHtml()}
       <div class="seg" role="group" aria-label="Board">${Object.keys(names).map((k) =>
         `<button type="button" data-kind="${k}" aria-pressed="${k === boardKind}">${names[k]}</button>`).join("")}</div>
       ${state.launch && state.launch.active && !period ? "" : `<div class="sub"><strong>${esc(b.label)}</strong>
@@ -907,6 +931,7 @@
       </div>
       ${me() && !isMe ? `<a class="btn go" href="#/vs/${enc(me())}/${enc(p.tag)}">${icon("swords")}You vs ${esc(p.tag)}</a>` : ""}
       ${isMe ? `<a class="btn quiet" href="#/me">Not you? Switch player</a>` : ""}
+      ${isMe && !STANDALONE ? `<a class="btn quiet" href="#/install">${icon("plus")}Add to your Home Screen</a>` : ""}
       ${p.placed ? `<h2>Rating after each game</h2>${chartHtml(pts)}` : ""}
       ${opps.length ? `<h2>Head to head</h2><ul class="card list">${opps.map((o) => { const v = versus(p.tag, o); return `<li><a href="#/vs/${enc(p.tag)}/${enc(o)}">
         ${avatar(o)}<span class="body"><span class="t">vs ${esc(o)}</span><span class="s">${plural(v.games.length, "game")}</span></span>
@@ -964,15 +989,71 @@
     if (lock) lock.addEventListener("click", () => { store.del("code"); renderMe(); });
   }
 
+  // ---------- Home Screen ----------
+
+  // Saving the page to the Home Screen saves the address it was loaded from. So this screen
+  // first reloads the page at an address that carries the key and the player's tag, and the
+  // Home Screen copy opens already knowing both. Leaving the screen clears the address.
+  function renderInstall() {
+    if (!installMode) {
+      if (!KEY) return renderBoard();
+      location.replace(location.pathname + "?install=1&k=" + enc(KEY) + (me() ? "&u=" + enc(me()) : ""));
+      return;
+    }
+    chrome("me");
+    const leave = () => { installMode = false; history.replaceState(null, "", location.pathname + "#/"); route(); };
+    app.innerHTML = `<h1>Add to your Home Screen</h1>
+      <p class="lede">Open the board like an app, full screen, with one tap.</p>
+      <ol class="steps">
+        <li class="card"><span class="n">1</span><div><b>Tap the Share button</b><span>The square with an arrow, in Safari's toolbar. Stay on this screen while you do it.</span></div></li>
+        <li class="card"><span class="n">2</span><div><b>Choose "Add to Home Screen"</b><span>Scroll down the list if you do not see it.</span></div></li>
+        <li class="card"><span class="n">3</span><div><b>Tap Add</b><span>Then open Smash House from your Home Screen. It asks for the house code once, the first time you log a game.</span></div></li>
+      </ol>
+      <div class="note">Add it from this screen, not from another page: this is the one that carries your invite and your tag across. If you added it before, delete that icon first.</div>
+      <button class="btn go" type="button" id="installed">Done</button>
+      <button class="btn quiet" type="button" id="notnow">Not now</button>`;
+    document.getElementById("installed").addEventListener("click", () => { store.set("installHint", "done"); leave(); });
+    document.getElementById("notnow").addEventListener("click", leave);
+  }
+
+  // Shown once on the board in a browser tab: the nudge to add the page to the Home Screen.
+  function installCardHtml() {
+    if (STANDALONE || store.get("installHint", "") || !("ontouchstart" in window)) return "";
+    return `<div class="card progress" id="installcard">
+      <span class="emblem">${icon("plus")}</span>
+      <div style="flex:1;min-width:0"><div class="t">Put this on your Home Screen</div><div class="s">Opens like an app, one tap away.</div></div>
+      <a class="btn go" style="width:auto;margin:0;min-height:40px;padding:8px 14px" href="#/install">Show me</a></div>`;
+  }
+
+  // The screen a phone sees when it has no key: in a browser tab, or in a Home Screen copy
+  // that was saved without one. Pasting the invite link here gets it in.
+  function renderNoKey(msg) {
+    tabs.hidden = true; whoBtn.hidden = true;
+    app.innerHTML = `${emptyHtml("link", "Open your invite link", `<p>This board opens from the link you were sent by someone at the house.</p>`)}
+      <form id="paste"><label for="invite">${STANDALONE ? "Using the Home Screen app? Paste your invite link here" : "Or paste the invite link here"}</label>
+        <input id="invite" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://…/smash/#k=…" />
+        <p class="error" role="alert">${esc(msg || "")}</p>
+        <button class="btn go" type="submit">Open the board</button></form>`;
+    document.getElementById("paste").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const text = document.getElementById("invite").value.trim();
+      const m = text.match(KEY_RE) || text.match(/[?&]k=([A-Za-z0-9_-]{3,})(?:&u=([^&#\s]{1,60}))?/) || text.match(/^([A-Za-z0-9_-]{20,})$/);
+      if (!m) return renderNoKey("That does not look like the invite link. Copy the whole link from the group chat and paste it here.");
+      store.set("key", m[1]);
+      if (m[2] && !me()) store.set("me", decodeURIComponent(m[2]));
+      location.reload();
+    });
+  }
+
   // ---------- router ----------
 
   function route() {
     if (!STATE_URL) {
-      app.innerHTML = TEMPLATE
-        ? emptyHtml("link", "Open your invite link", `<p>This board opens from the link you were sent by someone at the house. Open that link once on this phone and it will be remembered.</p>`)
-        : emptyHtml("alert", "Not connected yet", `<p>The address of the board data has not been set for this page.</p>`);
+      if (TEMPLATE) return renderNoKey();
+      app.innerHTML = emptyHtml("alert", "Not connected yet", `<p>The address of the board data has not been set for this page.</p>`);
       return;
     }
+    if (!state && badKey) return renderNoKey("That invite link is no longer valid. Ask for the current one in the group chat.");
     if (!state) {
       stopCamera();
       tabs.hidden = true;
@@ -980,6 +1061,12 @@
         <button class="btn go" type="button" id="retry">Try again</button>`;
       document.getElementById("retry").addEventListener("click", start);
       return;
+    }
+    // While the install screen is up the address carries the key; anything that redraws the
+    // page then must redraw that screen, unless the person has moved on to another section.
+    if (installMode) {
+      if (/^#?\/?$/.test(location.hash)) return renderInstall();
+      installMode = false; history.replaceState(null, "", location.pathname + location.hash);
     }
     const parts = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
     window.scrollTo(0, 0);
@@ -995,6 +1082,7 @@
       case "vs": return renderVs(parts[1] || "", parts[2] || "");
       case "me": return renderMe();
       case "you": return me() ? renderPlayer(me(), "me") : renderMe();
+      case "install": return renderInstall();
       default: return renderBoard();
     }
   }
@@ -1008,7 +1096,7 @@
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return stopCamera();
     // Coming back to the tab: pick up games other people logged, unless a form is open.
-    if (!draft && !/^#\/(log|game|me)/.test(location.hash)) start();
+    if (!draft && !installMode && !/^#\/(log|game|me|install)/.test(location.hash)) start();
   });
   if (state && STATE_URL) route();   // show the saved board at once, then update it
   start();
