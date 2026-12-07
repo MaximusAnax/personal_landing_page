@@ -138,6 +138,17 @@ class ReaderTest(unittest.TestCase):
                 reader.normalize(self.raw(screen=screen))
             self.assertIn(word, ctx.exception.message)
 
+    def test_text_recognition_reader_output_is_accepted(self):
+        with self.assertRaises(reader.ReadError):
+            reader.normalize({"screen": "victory", "players": [], "missing": ["stats screen"]})
+        empty = reader.normalize({"screen": "stats", "players": [], "missing": ["tags"]})
+        self.assertEqual(empty["missing"], ["p1", "p2", "winner", "stocks", "duration_s"])
+        raw = self.raw(stocks_left=1)
+        for p in raw["players"]:
+            p["character"] = None
+        out = reader.normalize(raw)
+        self.assertEqual((out["stocks"], out["char1"], out["missing"]), (1, None, []))
+
     def test_missing_fields_are_listed_not_guessed(self):
         raw = self.raw()
         raw["players"][0]["falls"] = None
@@ -148,3 +159,58 @@ class ReaderTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DuplicateRuleTest(unittest.TestCase):
+    """Runs the server's own submit path against a throwaway database."""
+
+    def setUp(self):
+        import os, tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ.update(HOUSE_CODE="test", DATA_DIR=self.tmp.name)
+        import importlib, server
+        self.server = importlib.reload(server)
+        self.server.init()
+        self.conn = self.server.db()
+        self.n = 0
+
+    def tearDown(self):
+        self.conn.close()
+        self.tmp.cleanup()
+
+    def submit(self, winner="A", out_at=150, stats=True, minutes_ago=0, **over):
+        self.n += 1
+        at = self.server.now_utc() - __import__("datetime").timedelta(minutes=minutes_ago)
+        body = {"p1": "A", "p2": "B", "winner": winner, "stocks": 2, "client_id": f"c{self.n}",
+                "played_at": self.server.iso(at)}
+        if stats:
+            body.update(duration_s=out_at, stats={"p1": {"kos": 3, "falls": 1, "sds": 0}, "p2": {"kos": 1, "falls": 3, "sds": 0}})
+        body.update(over)
+        return self.server.add_game(self.conn, body)
+
+    def test_same_tags_out_at_and_stats_is_the_same_game(self):
+        first = self.submit(minutes_ago=4)
+        swapped = {"p1": {"kos": 1, "falls": 3, "sds": 0}, "p2": {"kos": 3, "falls": 1, "sds": 0}}
+        again = self.server.add_game(self.conn, {"p1": "B", "p2": "A", "winner": "A", "stocks": 2, "client_id": "swap",
+                                                 "duration_s": 150, "stats": swapped})
+        self.assertTrue(again["duplicate"])
+        self.assertEqual(again["game_id"], first["game_id"])
+
+    def test_a_different_out_at_is_a_new_game_with_no_prompt(self):
+        # Real case: the same two players, three games in 15 minutes, same stock count.
+        ids = {self.submit(out_at=t, minutes_ago=m)["game_id"] for t, m in ((150, 10), (171, 5), (140, 0))}
+        self.assertEqual(len(ids), 3)
+
+    def test_typed_entry_asks_only_for_same_winner_within_three_minutes(self):
+        self.submit(minutes_ago=2)
+        with self.assertRaises(self.server.ApiError) as ctx:
+            self.submit(stats=False)
+        self.assertEqual(ctx.exception.extra["code"], "possible_duplicate")
+        self.assertFalse(self.submit(stats=False, not_duplicate=True)["duplicate"])
+
+    def test_typed_entry_does_not_ask_for_another_winner_or_after_three_minutes(self):
+        self.submit(minutes_ago=2)
+        self.assertFalse(self.submit(stats=False, winner="B")["duplicate"])
+        self.conn.execute("DELETE FROM games")
+        self.submit(minutes_ago=5)
+        self.assertFalse(self.submit(stats=False)["duplicate"])

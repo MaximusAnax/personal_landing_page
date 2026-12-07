@@ -12,7 +12,7 @@ limited and each checking the house passcode:
   GET  /health   liveness only.
 
 Nobody reads a board from this server. After every change it writes the boards as JSON
-into data/export/public/, and a separate job (outside this process, see publish_export.sh)
+into data/export/public/<EXPORT_KEY>/, and a separate job (outside this process, see publish_export.sh)
 copies that folder to the static host the page reads from.
 
 Settings come from the environment or a .env file next to this script. See .env.example.
@@ -64,18 +64,23 @@ TZ = ZoneInfo(os.environ.get("TZ_NAME", "America/New_York"))
 SITE_URL = os.environ.get("SITE_URL", "https://abdoulndiongue.com/smash/")
 LAUNCH_ROSTER = [t.strip() for t in os.environ.get("LAUNCH_ROSTER", "").split(",") if t.strip()]
 DEV_SERVE_EXPORT = os.environ.get("DEV_SERVE_EXPORT", "") == "1"   # local testing only
+# The boards are public to anyone who has their address, so the address carries a long
+# random segment. It is set here, never committed, and reaches players inside the link
+# they are sent (https://.../smash/#k=<key>).
+EXPORT_KEY = os.environ.get("EXPORT_KEY", "dev" if DEV_SERVE_EXPORT else "")
 
 ACTIVE_DAYS = 14            # no game in this long and you leave the "right now" board
 PERIOD_MIN_GAMES = {"week": 3, "month": 5}
 DISPUTE_HOURS = 24
-DUPLICATE_MINUTES = 10
+DUPLICATE_MINUTES = 10      # identical tags, Out-at and stats inside this window: the same game
+ASK_MINUTES = 3             # no stats to compare, same players and winner inside this window: ask
 MAX_BODY = 3 * 1024 * 1024
 TAG_RE = re.compile(r"^[^\x00-\x1f]{1,20}$")
 # (requests, seconds) per caller for each endpoint; the whole endpoint allows five times that.
 LIMITS = {"read": (12, 60), "games": (20, 600), "resolve": (20, 600), "badcode": (10, 600)}
 
 DB_PATH = DATA_DIR / "smash.db"
-PUBLIC_DIR = DATA_DIR / "export" / "public"     # safe to publish: boards and recaps
+PUBLIC_DIR = DATA_DIR / "export" / "public" / (EXPORT_KEY or "unset")   # publish export/public/ as it is
 PRIVATE_DIR = DATA_DIR / "export" / "private"   # the full log, for backup only
 BACKUP_DIR = DATA_DIR / "backups"
 write_lock = threading.Lock()
@@ -368,18 +373,22 @@ def small_int(v, lo, hi, what):
     return v
 
 
-def fingerprint(tags, chars, duration, stats):
-    """What makes two submissions the same game, independent of which side was listed first.
+def fingerprint(tags, duration, stats):
+    """What makes two submissions the same game, independent of which side was listed first:
+    the tags, the loser's Out-at time and each player's KOs, falls and self-destructs.
+    Characters are left out because the reader cannot give them reliably.
     None if any part is missing, because then sameness cannot be shown."""
-    sides = sorted(zip([t.lower() for t in tags], [(c or "").lower() for c in chars], stats))
-    if duration is None or any(not c for _, c, _ in sides) or any(v is None for _, _, s in sides for v in s):
+    sides = sorted(zip([t.lower() for t in tags], stats))
+    if duration is None or any(v is None for _, s in sides for v in s):
         return None
     return (tuple(sides), duration)
 
 
-def find_duplicate(conn, p1, p2, at, fp):
-    """Returns ("same", game) for an identical game within the window, ("ask", game) for a
-    game between the same two players in the window that cannot be shown identical, else None."""
+def find_duplicate(conn, p1, p2, winner, at, fp):
+    """("same", game): an identical game within DUPLICATE_MINUTES; drop the new one.
+    ("ask", game): it cannot be told apart (one of the two has no stats) and a game between
+    the same players with the same winner was logged within ASK_MINUTES.
+    None: a new game. A different Out-at time or different stats is always a new game."""
     lo, hi = iso(at - timedelta(minutes=DUPLICATE_MINUTES)), iso(at + timedelta(minutes=DUPLICATE_MINUTES))
     rows = conn.execute(
         "SELECT g.*, a.tag t1, b.tag t2 FROM games g JOIN players a ON a.id=g.p1 JOIN players b ON b.id=g.p2"
@@ -387,11 +396,15 @@ def find_duplicate(conn, p1, p2, at, fp):
         " ORDER BY g.id DESC", (lo, hi, p1, p2, p2, p1)).fetchall()
     ask = None
     for r in rows:
-        theirs = fingerprint((r["t1"], r["t2"]), (r["char1"], r["char2"]), r["duration_s"],
+        theirs = fingerprint((r["t1"], r["t2"]), r["duration_s"],
                              [(r["kos1"], r["falls1"], r["sds1"]), (r["kos2"], r["falls2"], r["sds2"])])
-        if fp is not None and theirs == fp:
-            return "same", r
-        ask = ask or r
+        if fp is not None and theirs is not None:
+            if theirs == fp:
+                return "same", r
+            continue
+        close = abs((parse_iso(r["at"]) - at).total_seconds()) <= ASK_MINUTES * 60
+        if close and r["winner"] == winner:
+            ask = ask or r
     return ("ask", ask) if ask else None
 
 
@@ -431,13 +444,14 @@ def add_game(conn, body):
     players_before, games_before = load(conn)
     known = {t.lower(): i for i, t in players_before.items()}
     if p1_tag.lower() in known and p2_tag.lower() in known:
-        fp = fingerprint((p1_tag, p2_tag), chars, duration, stats)
-        found = find_duplicate(conn, known[p1_tag.lower()], known[p2_tag.lower()], at, fp)
+        k1, k2 = known[p1_tag.lower()], known[p2_tag.lower()]
+        found = find_duplicate(conn, k1, k2, k1 if winner_tag.lower() == p1_tag.lower() else k2, at,
+                               fingerprint((p1_tag, p2_tag), duration, stats))
         if found and found[0] == "same":
             return {"game_id": found[1]["id"], "duplicate": True}
         if found and not body.get("not_duplicate"):
             g = found[1]
-            raise ApiError(409, "These two already have a game logged in the last few minutes. Is this a different game?",
+            raise ApiError(409, "These two have a game with the same winner logged in the last few minutes. Is this a different game?",
                            {"code": "possible_duplicate",
                             "existing": {"id": g["id"], "at": g["at"], "stocks": g["stocks"],
                                          "winner": players_before[g["winner"]]}})
@@ -629,7 +643,7 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.partition("?")[0]
         if path == "/health":
             return self.send(200, {"ok": True})
-        if DEV_SERVE_EXPORT and path == "/export/state.json":
+        if DEV_SERVE_EXPORT and path == f"/export/{EXPORT_KEY}/state.json":
             return self.send(200, (PUBLIC_DIR / "state.json").read_bytes())
         self.send(404, {"error": "Not found."})
 
@@ -681,6 +695,9 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     if not re.fullmatch(r"[0-9a-f]{64}", CODE_HASH):
         sys.exit("Set HOUSE_CODE_SHA256 (or HOUSE_CODE) in the environment or in smash-server/.env")
+    if not DEV_SERVE_EXPORT and not re.fullmatch(r"[A-Za-z0-9_-]{24,}", EXPORT_KEY):
+        sys.exit("Set EXPORT_KEY to a long random value (24+ letters, digits, - or _), for example from:\n"
+                 "  python3 -c 'import secrets; print(secrets.token_urlsafe(24))'")
     if BIND in ("0.0.0.0", "::", ""):
         sys.exit("BIND must be 127.0.0.1 or one specific address, never all interfaces.")
     init()

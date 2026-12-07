@@ -7,7 +7,17 @@
 (() => {
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
   const API = LOCAL ? "http://localhost:8642" : (document.body.dataset.api || "").replace(/\/$/, "");
-  const STATE_URL = LOCAL ? "http://localhost:8642/export/state.json" : (document.body.dataset.state || "");
+  // The board file sits at an address with a long random part. That part is not in this
+  // page or the repo: it arrives in the link people are sent (…/smash/#k=KEY) and is then
+  // remembered on the phone.
+  const keyInLink = location.hash.match(/^#k=([A-Za-z0-9_-]{3,})$/);
+  if (keyInLink) {
+    try { localStorage.setItem("smash.key", JSON.stringify(keyInLink[1])); } catch (e) { /* private mode */ }
+    history.replaceState(null, "", location.pathname + "#/");
+  }
+  const KEY = (keyInLink && keyInLink[1]) || (() => { try { return JSON.parse(localStorage.getItem("smash.key")); } catch (e) { return null; } })() || (LOCAL ? "dev" : "");
+  const TEMPLATE = LOCAL ? "http://localhost:8642/export/{key}/state.json" : (document.body.dataset.state || "");
+  const STATE_URL = TEMPLATE && KEY ? TEMPLATE.replace("{key}", KEY) : "";
   const app = document.getElementById("app");
   const banner = document.getElementById("banner");
   const tabs = document.getElementById("tabs");
@@ -659,7 +669,9 @@
 
   function route() {
     if (!STATE_URL) {
-      app.innerHTML = `<h1>Not connected yet</h1><p class="muted">The address of the board data has not been set for this page.</p>`;
+      app.innerHTML = TEMPLATE
+        ? `<h1>Open your invite link</h1><p class="muted">This board opens from the link you were sent by someone at the house. Open that link once on this phone and it will be remembered.</p>`
+        : `<h1>Not connected yet</h1><p class="muted">The address of the board data has not been set for this page.</p>`;
       return;
     }
     if (!state) {

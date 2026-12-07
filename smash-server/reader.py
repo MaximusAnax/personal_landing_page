@@ -2,35 +2,23 @@
 
 Which reader does the work is a setting, because it is still being decided:
   READER=none      scanning is off; people type the result
-  READER=ollama    an Ollama-style chat endpoint (SCAN_URL, SCAN_MODEL)
-  READER=command   an external program (READER_CMD): image bytes on stdin, JSON on stdout
+  READER=command   an external program (READER_CMD): image bytes on stdin, JSON on stdout.
+                   The macOS text-recognition reader (smash_reader) plugs in here.
+(Local vision models were tried on 54 real photos and failed, so there is no model reader.)
 
 Every reader returns the same raw shape, and normalize() turns it into the fields the
 page shows:
-  {"screen": "stats" | "splash" | "detail" | "other",
-   "players": [{"tag", "character", "place", "kos", "falls", "sds", "out_at"}, ...]}
+  {"screen": "stats" | "victory" | "detail" | "other",
+   "players": [{"tag", "character", "place", "kos", "falls", "sds", "out_at"}, ...],
+   "missing": [...], "stocks_left": 1-3 or null}
+"players" may be empty when the reader could not name both players; it never guesses.
+A number it did not see is null. "character" may always be null.
 """
-import base64
 import json
 import os
 import re
 import shlex
 import subprocess
-import urllib.request
-
-PROMPT = """This is a photo of a TV showing Super Smash Bros. Ultimate after a 1v1 match.
-First decide which screen it is:
-  "stats"  - the results screen with a panel per player listing KOs, Falls, SDs
-  "splash" - the victory screen shown before the stats (winner posing, no stat panels)
-  "detail" - a stats panel switched to its detail view (no "Out at" line visible)
-  "other"  - anything else
-Answer with JSON only, in this shape:
-{"screen": "stats",
- "players": [{"tag": "", "character": "", "place": 1, "kos": 0, "falls": 0, "sds": 0, "out_at": null}]}
-"tag" is the player's name exactly as written. "place" is 1 for the winner, 2 for the loser.
-"out_at" is the time on the loser's panel after "Out at", as "m:ss"; null for the winner.
-Use null for anything you cannot see. Do not guess; null is better than a wrong value."""
-
 
 class ReadError(Exception):
     def __init__(self, status, message):
@@ -59,16 +47,22 @@ def normalize(raw):
     if not isinstance(raw, dict):
         raise ReadError(502, "The screen could not be read. Type the result in.")
     screen = raw.get("screen")
-    if screen == "splash":
+    if screen in ("splash", "victory"):
         raise ReadError(422, "That is the victory screen. Press A to reach the stats, then scan again.")
     if screen == "detail":
         raise ReadError(422, "A panel is in detail view, which hides the time. Switch it back, then scan again.")
+    declared = [str(m).lower() for m in (raw.get("missing") or [])]
     players = [p for p in (raw.get("players") or []) if isinstance(p, dict)]
-    if screen == "other" or len(players) != 2:
+    if screen != "stats" or "stats screen" in declared or len(players) not in (0, 2):
         raise ReadError(422, "That does not look like a 1v1 results screen. Scan again or type the result in.")
 
     out = {"p1": None, "p2": None, "char1": None, "char2": None, "winner": None, "stocks": None,
            "duration_s": None, "stats": {}}
+    if not players:
+        # The reader saw the stats screen but could not name both players. Hand back an
+        # empty form for the person to fill in rather than a guess.
+        out["missing"] = ["p1", "p2", "winner", "stocks", "duration_s"]
+        return out
     for i, p in enumerate(players, 1):
         out[f"p{i}"] = _text(p.get("tag"), 20)
         out[f"char{i}"] = _text(p.get("character"), 30)
@@ -84,7 +78,10 @@ def normalize(raw):
     if w is not None:
         out["winner"] = out[f"p{w + 1}"]
         s = out["stats"][f"p{w + 1}"]
-        if s["falls"] is not None and s["sds"] is not None:
+        given = _int(raw.get("stocks_left"))
+        if given in (1, 2, 3):
+            out["stocks"] = given
+        elif s["falls"] is not None and s["sds"] is not None:
             # Stocks left = 3 - falls - self-destructs. Never from KOs: a loser's
             # self-destruct can give the winner an extra KO.
             left = 3 - s["falls"] - s["sds"]
@@ -92,20 +89,6 @@ def normalize(raw):
         out["duration_s"] = outs[1 - w]
     out["missing"] = [k for k in ("p1", "p2", "winner", "stocks", "duration_s") if out[k] is None]
     return out
-
-
-def _ollama(image):
-    model = os.environ.get("SCAN_MODEL", "")
-    if not model:
-        raise ReadError(503, "Scanning is not set up on the server. Type the result in.")
-    payload = json.dumps({
-        "model": model, "stream": False, "format": "json",
-        "messages": [{"role": "user", "content": PROMPT, "images": [base64.b64encode(image).decode()]}],
-    }).encode()
-    req = urllib.request.Request(os.environ.get("SCAN_URL", "http://127.0.0.1:11434/api/chat"),
-                                 data=payload, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=120) as resp:
-        return json.loads(json.loads(resp.read())["message"]["content"])
 
 
 def _command(image):
@@ -117,18 +100,15 @@ def _command(image):
 
 
 def enabled():
-    return os.environ.get("READER", "none") in ("ollama", "command")
+    return os.environ.get("READER", "none") == "command" and bool(os.environ.get("READER_CMD"))
 
 
 def read_frame(image):
     """Image bytes in, normalized fields out."""
-    kind = os.environ.get("READER", "none")
-    if kind not in ("ollama", "command"):
+    if not enabled():
         raise ReadError(503, "Scanning is not set up on the server. Type the result in.")
     try:
-        raw = _ollama(image) if kind == "ollama" else _command(image)
-    except ReadError:
-        raise
+        raw = _command(image)
     except Exception:
         raise ReadError(502, "The screen could not be read. Type the result in.")
     return normalize(raw)

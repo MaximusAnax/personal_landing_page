@@ -8,7 +8,8 @@ The page is part of the Eleventy site: `src/smash.njk`, `assets/css/smash.css`, 
 
 The server is built to the "public tools" rule for the Mac mini.
 
-- **Reading is static.** After every change the server writes the boards to `data/export/public/state.json`. The page reads that file from a static host. Phones never ask the mini for a board.
+- **Reading is static.** After every change the server writes the boards to `data/export/public/<EXPORT_KEY>/state.json`. The page reads that file from a static host. Phones never ask the mini for a board.
+- **Reads are public but unguessable.** There is no passcode on reading. The address contains `EXPORT_KEY`, a long random value that is never committed. Players get it inside their invite link, `https://abdoulndiongue.com/smash/#k=<key>`, and their phone remembers it. Anyone who is given the link can read the boards; changing the key cuts everyone off until they get the new link.
 - **Three narrow endpoints**, each rate limited and each checking the house passcode:
 
 | Endpoint | In | Out |
@@ -68,17 +69,20 @@ Week and Month count only games played after the launch placement.
 - A game counts as soon as it is submitted.
 - The player who lost has 24 hours to dispute it. A disputed game is frozen and off the boards until both players agree to keep it, correct it or remove it.
 - At any time, either player can propose a correction or removal; it applies when the other agrees.
-- Two submissions with the same tags, characters, "Out at" time and stats within 10 minutes are the same game and the second is dropped. Any other game between the same two players inside 10 minutes makes the page ask whether it is a different game.
+- Same tags, same "Out at" time and same stats within 10 minutes is the same game, and the second copy is dropped.
+- A different "Out at" time or different stats is a new game, with no question asked.
+- The page asks only when it cannot tell: an entry with no stats, between the same two players with the same winner, within 3 minutes of another.
 
 ## Reading the results screen
 
-`reader.py` is the one interface: image in, fields out. `READER` picks what sits behind it: `none`, `ollama`, or `command` (any program that takes image bytes on stdin and prints JSON, for example a macOS text-recognition helper). Which reader to use is still undecided.
+`reader.py` is the one interface: image in, fields out. `READER` picks what sits behind it: `none`, or `command` (any program that takes image bytes on stdin and prints JSON). The reader in use is a macOS text-recognition program, `smash_reader`, which lives outside this repo. Local vision models were tried on 54 real photos and failed, so there is no model reader.
 
 Rules built in from real screens:
 
 - Stocks left = 3 minus the winner's falls minus the winner's self-destructs, never from KOs.
 - Match length is the loser's "Out at" time.
-- The victory splash and a panel in detail view are refused with a message telling the player what to do.
+- The victory screen is refused with a message telling the player what to do.
+- The reader never guesses: anything it did not see comes back empty for the person to fill in.
 
 ## Settings
 
@@ -91,7 +95,7 @@ Everything is under `DATA_DIR` (default `smash-server/data/`, ignored by git):
 | Path | What it is |
 | --- | --- |
 | `smash.db` | The database: players, games, proposals. |
-| `export/public/` | `state.json` and the weekly and monthly recap text. Safe to publish. |
+| `export/public/<EXPORT_KEY>/` | `state.json` and the weekly and monthly recap text. Publish `export/public/` as it is. |
 | `export/private/log.json` | The whole log as plain JSON. For backup only; never publish it. |
 | `backups/` | One database copy per day, the last 30 kept. |
 

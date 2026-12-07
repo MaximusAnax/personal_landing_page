@@ -5,7 +5,10 @@
 # credential and the public process must not hold one. This job is meant to run in a
 # DIFFERENT account from the server, on a timer or a file watch, and copy:
 #
-#   data/export/public/    -> the static host the page reads (state.json, recap-*.txt)
+#   data/export/public/    -> the static host the page reads. Copy it as it is: the
+#                             files sit inside a folder named by EXPORT_KEY, and that
+#                             folder name is what keeps the address unguessable. The
+#                             host must not list directories.
 #   data/export/private/   -> private backup only (log.json is the full game log)
 #
 # Never publish data/export/private/.
