@@ -77,6 +77,15 @@
     await flushQueue();
   }
 
+  // The board file is published a few seconds after a change and the host may serve a copy
+  // up to about ten seconds old, so after a write the page looks again a little later.
+  function catchUp() {
+    setTimeout(async () => {
+      await refresh();
+      if (!draft && !/^#\/(log|game|me|done)/.test(location.hash)) route();
+    }, 15000);
+  }
+
   // ---------- rating and league preview (same rules as rating.py) ----------
 
   function findPlayer(tag) { return state ? state.players.find((p) => same(p.tag, tag)) : null; }
@@ -550,6 +559,7 @@
     draft = null;
     location.hash = "#/done";
     refresh().then(() => { if (location.hash === "#/done") chrome("log"); });
+    catchUp();
   }
 
   const EVENT_TEXT = {
@@ -660,6 +670,7 @@
       try {
         await api("/resolve", Object.assign({ game_id: g.id, by: me() }, body));
         await refresh();
+        catchUp();
         notice = "Recorded. If this page still shows the old state, the board has not caught up yet.";
         renderGame(id);
       } catch (e) {

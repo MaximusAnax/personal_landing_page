@@ -22,7 +22,7 @@ The server is built to the "public tools" rule for the Mac mini.
 - **No image is ever written to disk.** The text the reader recognised in each frame is logged (see "Scan log"), so the reader can be improved from real scans.
 - **It binds to one address** (`127.0.0.1` by default) and refuses to bind to all interfaces.
 
-Publishing `data/export/public/` to the static host is a separate job in a different account. It is **not written yet**: `publish_export.sh` is a marked placeholder. Until it exists, the boards on the site do not update.
+Publishing `data/export/public/` to the static host is a separate job, `publish_export.py`, run from a different account because it holds the storage credential and the server must not. See "Publishing the boards". The static host is not chosen or set up yet, so the boards on the site do not update until it is.
 
 ## Scoring
 
@@ -119,6 +119,52 @@ The log holds player tags, so it stays on the mini and is never published. A bus
 | `/games`, `/resolve` | 20 per 10 minutes | 100 per 10 minutes |
 | Wrong passcode | 10 per 10 minutes | 50 per 10 minutes |
 
+## Publishing the boards
+
+`publish_export.py` copies the public export to the static host the page reads. Standard library only.
+
+- It uploads only `state.json`, `recap-week.txt` and `recap-month.txt`, and only when they changed.
+- It deletes anything else under its prefix on the host, so the folder of a rotated key disappears.
+- It never reads `export/private/` or the scan log, and never prints the key or a credential.
+- It refuses links in the source and leaves the host alone if the source is empty.
+
+**Why not GitHub Pages:** the site repository is public, so a folder named by `EXPORT_KEY` would be listed for anyone browsing it. The boards go to object storage with listing off instead. Which host is not decided yet.
+
+**Where it runs:** in a different macOS account from the server. The server makes `export/public/` readable by other accounts and keeps the database, the private export, the scan log and the backups to itself. The folders above `DATA_DIR` must let the publishing account pass through.
+
+Settings, from the environment only, never a file:
+
+| Name | Meaning |
+| --- | --- |
+| `DEST` | `s3` for an S3-compatible bucket, or `dir:/path` for a local folder |
+| `S3_ENDPOINT`, `S3_BUCKET` | Where the bucket is |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | A token limited to that one bucket |
+| `S3_REGION` | Default `auto` |
+| `PUBLISH_SOURCE` | The `export/public` folder |
+| `PUBLISH_PREFIX` | Folder on the host, default `smash` |
+| `PUBLISH_STATE` | This job's own folder for `publish_state.json` and `publish.log` |
+| `PUBLISH_MAX_AGE` | Seconds a browser may reuse a board file, default 10 |
+
+```bash
+python3 publish_export.py --selftest
+```
+
+```bash
+python3 publish_export.py --check
+```
+
+```bash
+python3 publish_export.py --once
+```
+
+```bash
+python3 publish_export.py --watch 5
+```
+
+`--selftest` checks the request signing and needs no settings. `--check` shows what would be published. `--watch` reconciles the host once at start, then uploads changes; if the host is unreachable it keeps the last good boards up and retries.
+
+On the host: leave listing off, allow `GET` from the site's origin (CORS), and set the page's `SMASH_STATE_URL` to the address with `{key}` in it, for example `https://boards.<domain>/smash/{key}/state.json`. The page fetches the file without credentials and looks again about 15 seconds after a write, so a 10-second cache is fine.
+
 ## Settings
 
 Copy `.env.example` to `.env`. Each setting is explained there.
@@ -140,3 +186,5 @@ Everything is under `DATA_DIR` (default `smash-server/data/`, ignored by git):
 ```bash
 cd smash-server && python3 -m unittest
 ```
+
+This includes the publish checks in `test_publish.py`, which use a stand-in storage server on this machine and touch nothing real.

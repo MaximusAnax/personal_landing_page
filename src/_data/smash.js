@@ -2,7 +2,7 @@
 // On localhost the page ignores both and uses the dev server at http://localhost:8642.
 module.exports = {
   // Where the page reads the boards from, with {key} where the long random part goes:
-  //   "https://static.example.com/smash/{key}/state.json"
+  //   "https://boards.example.com/smash/{key}/state.json"
   // The key itself is never written here. It is EXPORT_KEY on the server and reaches
   // players in the link they are sent: https://abdoulndiongue.com/smash/#k=<key>
   stateUrl: process.env.SMASH_STATE_URL || "",

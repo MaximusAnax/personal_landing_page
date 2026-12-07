@@ -13,7 +13,7 @@ limited and each checking the house passcode:
   GET  /health   liveness only.
 
 Nobody reads a board from this server. After every change it writes the boards as JSON
-into data/export/public/<EXPORT_KEY>/, and a separate job (outside this process, see publish_export.sh)
+into data/export/public/<EXPORT_KEY>/, and a separate job (publish_export.py, run from a different account)
 copies that folder to the static host the page reads from.
 
 Settings come from the environment or a .env file next to this script. See .env.example.
@@ -135,12 +135,20 @@ def db():
 
 
 def init():
+    # The publishing job runs as another macOS user. It may read the public export and
+    # nothing else: every other file here is for this account only.
+    os.umask(0o077)
     for d in (DATA_DIR, PUBLIC_DIR, PRIVATE_DIR, BACKUP_DIR, LOG_DIR):
         d.mkdir(parents=True, exist_ok=True)
+    for d, mode in ((DATA_DIR, 0o711), (DATA_DIR / "export", 0o711), (PUBLIC_DIR.parent, 0o755), (PUBLIC_DIR, 0o755),
+                    (PRIVATE_DIR, 0o700), (BACKUP_DIR, 0o700), (LOG_DIR, 0o700)):
+        d.chmod(mode)
     conn = db()
     conn.executescript(SCHEMA)
     conn.commit()
     conn.close()
+    for f in DATA_DIR.glob("smash.db*"):
+        f.chmod(0o600)
 
 
 # ---------- rate limiting ----------
@@ -566,9 +574,11 @@ def recap(state, kind):
     return "\n".join(lines) + "\n"
 
 
-def write_atomic(path, text):
+def write_atomic(path, text, mode=0o600):
+    """Write under a temporary name, then rename, so a reader never sees half a file."""
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text)
+    tmp.chmod(mode)
     tmp.replace(path)
 
 
@@ -577,9 +587,9 @@ def export():
     try:
         conn = db()
         state = build_state(conn)
-        write_atomic(PUBLIC_DIR / "state.json", json.dumps(state))
-        write_atomic(PUBLIC_DIR / "recap-week.txt", recap(state, "week"))
-        write_atomic(PUBLIC_DIR / "recap-month.txt", recap(state, "month"))
+        write_atomic(PUBLIC_DIR / "state.json", json.dumps(state), 0o644)
+        write_atomic(PUBLIC_DIR / "recap-week.txt", recap(state, "week"), 0o644)
+        write_atomic(PUBLIC_DIR / "recap-month.txt", recap(state, "month"), 0o644)
         log = {"exported_at": iso(now_utc()),
                "players": [dict(r) for r in conn.execute("SELECT * FROM players ORDER BY id")],
                "games": [dict(r) for r in conn.execute("SELECT * FROM games ORDER BY id")],
