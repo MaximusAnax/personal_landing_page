@@ -929,22 +929,37 @@
         : emptyHtml("swords", "No games yet", `<p>They have not played each other.</p>`)}`;
   }
 
-  function renderMe() {
-    chrome("me");
-    app.innerHTML = `<h1>Who are you?</h1>
-      <p class="lede">This phone remembers your tag so the page can show your stats and let you dispute your own games. It is not a password.</p>
-      <div class="mepick">${state.players.map((p) => `<button type="button" data-me="${esc(p.tag)}" aria-pressed="${same(p.tag, me())}">${avatar(p.tag)}<span>${esc(p.tag)}</span></button>`).join("")}</div>
-      <form id="newme"><label for="tag">Not listed? Enter your in-game tag exactly</label>
-        <input id="tag" type="text" maxlength="20" autocomplete="off" />
+  // Everyone the page can offer as "you": players with a logged game, plus the launch roster,
+  // which is all there is before the first game.
+  function knownTags() {
+    const tags = state.players.map((q) => q.tag);
+    const L = state.launch;
+    if (L && L.remaining) L.remaining.forEach((r) => [r.a, r.b].forEach((t) => { if (!tags.some((x) => same(x, t))) tags.push(t); }));
+    return tags.sort((x, y) => x.localeCompare(y, undefined, { sensitivity: "base" }));
+  }
+
+  // `first` is the welcome screen a new phone sees before anything else.
+  function renderMe(first) {
+    chrome(first ? "" : "me");
+    if (first) { tabs.hidden = true; whoBtn.hidden = true; }
+    const tags = knownTags();
+    app.innerHTML = `<h1>${first ? "Welcome. Who are you?" : "Who are you?"}</h1>
+      <p class="lede">${first ? "Pick your in-game tag to get started. " : ""}This phone remembers your tag so the page can show your games and let you dispute your own results. It is not a password.</p>
+      ${tags.length ? `<div class="mepick">${tags.map((t) => `<button type="button" data-me="${esc(t)}" aria-pressed="${same(t, me())}">${avatar(t)}<span>${esc(t)}</span></button>`).join("")}</div>` : ""}
+      <form id="newme"><label for="tag">${tags.length ? "Not listed? Enter your in-game tag exactly" : "Enter your in-game tag exactly"}</label>
+        <input id="tag" type="text" maxlength="20" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
         <button class="btn" type="submit">Use this tag</button></form>
-      ${store.get("code", "") ? `<button class="link" type="button" id="lock">Forget the house code on this phone</button>` : ""}`;
-    const pick = (t) => { store.set("me", t); location.hash = "#/you"; };
+      ${first ? `<button class="link" type="button" id="watch">I'm just watching</button>` : ""}
+      ${!first && store.get("code", "") ? `<button class="link" type="button" id="lock">Forget the house code on this phone</button>` : ""}`;
+    const pick = (t) => { store.set("me", t); store.del("watching"); if (first && /^#\/?$/.test(location.hash || "#/")) route(); else location.hash = first ? "#/" : "#/you"; };
     app.querySelectorAll("[data-me]").forEach((b) => b.addEventListener("click", () => pick(b.dataset.me)));
     document.getElementById("newme").addEventListener("submit", (ev) => {
       ev.preventDefault();
       const t = document.getElementById("tag").value.trim().replace(/\s+/g, " ");
-      if (t) pick((findPlayer(t) || { tag: t }).tag);
+      if (t) pick(knownTags().find((x) => same(x, t)) || t);
     });
+    const watch = document.getElementById("watch");
+    if (watch) watch.addEventListener("click", () => { store.set("watching", true); route(); });
     const lock = document.getElementById("lock");
     if (lock) lock.addEventListener("click", () => { store.del("code"); renderMe(); });
   }
@@ -968,6 +983,8 @@
     }
     const parts = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
     window.scrollTo(0, 0);
+    // A new phone says who it is before anything else, unless it chose to just watch.
+    if (!me() && !store.get("watching", false)) return renderMe(true);
     switch (parts[0]) {
       case "log": return renderLog();
       case "done": return renderDone();
