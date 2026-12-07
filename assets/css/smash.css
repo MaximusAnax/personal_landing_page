@@ -140,6 +140,12 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid 
 .tip b { color: var(--ink); }
 
 /* Live camera scan, league hints, placement result */
-.cam { width: 100%; border-radius: var(--radius); background: #000; aspect-ratio: 4 / 3; object-fit: cover; display: block; margin-top: 12px; }
+.cam { width: 100%; border-radius: var(--radius); background: #000; aspect-ratio: 16 / 9; object-fit: cover; display: block; margin-top: 12px; }
 .hint { color: var(--accent); font-weight: 600; font-size: 14px; margin: 6px 0 0; }
 .result .small-delta { font-size: 34px; color: var(--accent); }
+.scan-status { font-weight: 700; font-size: 17px; margin: 0 0 4px; }
+.scan-status.warn { color: var(--accent); }
+.scan-status.down { color: var(--down); }
+.dots { display: block !important; margin: 8px 0 6px; }
+.dots span { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--line); margin-right: 6px; }
+.dots span.on { background: var(--up); }

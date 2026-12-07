@@ -51,7 +51,7 @@ Nobody has a visible rating or league until placed.
 
 - **Launch:** set `LAUNCH_ROSTER` to the starting tags. Everyone on it plays everyone else twice. No points move during that phase. When the last pair finishes, ratings are fitted from all of those games at once (order does not matter, and only who won counts) and everyone is revealed together.
 - **Otherwise, and for anyone who joins later:** 10 games against at least 5 opponents. Points move normally but stay hidden until then.
-- If the launch round cannot be finished, clear `LAUNCH_ROSTER` and everyone falls back to the 10-game rule.
+- If the launch round is not finished within two weeks, clear `LAUNCH_ROSTER` and everyone falls back to the 10-game rule. That deadline is not enforced by the code; clearing the setting is a manual step.
 
 ## Boards
 
@@ -76,6 +76,8 @@ Week and Month count only games played after the launch placement.
 ## Reading the results screen
 
 `reader.py` is the one interface: image in, fields out. `READER` picks what sits behind it: `none`, or `command` (any program that takes image bytes on stdin and prints JSON). The reader in use is a macOS text-recognition program, `smash_reader`, which lives outside this repo. Local vision models were tried on 54 real photos and failed, so there is no model reader.
+
+A single frame is not trusted. The page sends frames one after another (1920 pixels on the long side) and accepts a result only when three complete reads in a row agree on winner, loser, stocks and "Out at" time. The server passes the tags it knows to the reader as `SMASH_TAGS`.
 
 Rules built in from real screens:
 

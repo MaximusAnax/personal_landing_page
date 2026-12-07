@@ -91,11 +91,16 @@ def normalize(raw):
     return out
 
 
-def _command(image):
+def _command(image, tags):
     cmd = os.environ.get("READER_CMD", "")
     if not cmd:
         raise ReadError(503, "Scanning is not set up on the server. Type the result in.")
-    done = subprocess.run(shlex.split(cmd), input=image, capture_output=True, timeout=60)
+    # The reader matches what it sees against the known tags, passed as SMASH_TAGS.
+    env = dict(os.environ)
+    names = [t for t in (tags or []) if "," not in t]
+    if names:
+        env["SMASH_TAGS"] = ",".join(names)
+    done = subprocess.run(shlex.split(cmd), input=image, capture_output=True, timeout=60, env=env)
     return json.loads(done.stdout)
 
 
@@ -103,12 +108,12 @@ def enabled():
     return os.environ.get("READER", "none") == "command" and bool(os.environ.get("READER_CMD"))
 
 
-def read_frame(image):
-    """Image bytes in, normalized fields out."""
+def read_frame(image, tags=None):
+    """Image bytes in, normalized fields out. `tags` are the player tags the server knows."""
     if not enabled():
         raise ReadError(503, "Scanning is not set up on the server. Type the result in.")
     try:
-        raw = _command(image)
+        raw = _command(image, tags)
     except Exception:
         raise ReadError(502, "The screen could not be read. Type the result in.")
     return normalize(raw)

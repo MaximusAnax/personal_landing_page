@@ -271,48 +271,129 @@
     if (scan) scan.addEventListener("click", renderScan);
   }
 
-  async function renderScan(msg) {
+  // Live scan. One frame is not trusted: frames are read one after another, and the result
+  // is accepted only when SCAN_NEED complete reads in a row agree on winner, loser, stocks
+  // and Out-at time. The server still sees one frame in, one read out; the agreement is here.
+  const SCAN_NEED = 3, SCAN_GAP_MS = 300, SCAN_MAX_MS = 60000, SCAN_LONG_SIDE = 1920;
+  const SCAN_HINTS = {
+    p1: "Can't read both player tags. Move closer, or hold the phone steadier.",
+    p2: "Can't read both player tags. Move closer, or hold the phone steadier.",
+    winner: "Can't tell who won. Make sure both panels are fully in view.",
+    stocks: "Can't read the KOs and Falls numbers. Move closer so the stat rows are larger.",
+    duration_s: "Can't see the \"Out at\" time. If a panel shows extra detail, flip it back.",
+  };
+
+  async function renderScan() {
     chrome("log");
     app.innerHTML = `<h1>Point at the stats screen</h1>
-      <p class="muted">Fit both player panels in the frame. The picture is read and thrown away; nothing is saved.</p>
       <video class="cam" id="cam" autoplay playsinline muted></video>
-      <p class="error" role="alert" id="err">${esc(typeof msg === "string" ? msg : "")}</p>
-      <button class="btn go big" type="button" id="snap" disabled>Read this screen</button>
+      <div class="stakes" aria-live="polite">
+        <p class="scan-status" id="status">Opening the camera</p>
+        <p class="muted small" id="hint">Fit both player panels and the stat rows in the frame. Frames are read and thrown away; nothing is saved.</p>
+        <div class="dots" id="dots" aria-hidden="true"></div>
+        <div><span class="muted">Winner</span><b id="f_w">–</b></div>
+        <div><span class="muted">Loser</span><b id="f_l">–</b></div>
+        <div><span class="muted">Stocks left</span><b class="num" id="f_s">–</b></div>
+        <div><span class="muted">Out at</span><b class="num" id="f_t">–</b></div>
+      </div>
+      <button class="btn" type="button" id="partial" hidden>Use what was read and fill in the rest</button>
       <button class="btn" type="button" id="manual">Type it in instead</button>`;
-    document.getElementById("manual").addEventListener("click", () => { draft = newDraft(); renderLog(); });
-    const video = document.getElementById("cam"), snap = document.getElementById("snap"), err = document.getElementById("err");
+    const el = (id) => document.getElementById(id);
+    const video = el("cam");
+    const status = (text, cls) => { el("status").textContent = text; el("status").className = "scan-status " + (cls || ""); };
+    const dots = (n) => { el("dots").innerHTML = Array.from({ length: SCAN_NEED }, (_, i) => `<span class="${i < n ? "on" : ""}"></span>`).join(""); };
+    const known = (t) => (findPlayer(t) || {}).tag || t || "";
+    const toDraft = (s, note) => newDraft({
+      p1: known(s.p1), p2: known(s.p2), winner: known(s.winner), stocks: s.stocks, length: mmss(s.duration_s),
+      char1: s.char1, char2: s.char2, stats: s.stats, note,
+    });
+    let last = null;
+    el("manual").addEventListener("click", () => { draft = newDraft(); renderLog(); });
+    el("partial").addEventListener("click", () => { draft = toDraft(last, "Some fields could not be read. Fill them in from the screen."); renderLog(); });
+    dots(0);
+
+    let stream;
     try {
-      camera = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 } }, audio: false });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
     } catch (e) {
-      err.textContent = "The camera could not be opened. Allow camera access for this page, or type the result in.";
+      status("Camera blocked", "down");
+      el("hint").textContent = "Allow camera access for this page, or type the result in.";
       return;
     }
-    if (!document.getElementById("cam")) return stopCamera();   // the person left this screen meanwhile
-    video.srcObject = camera;
-    snap.disabled = false;
-    snap.addEventListener("click", async () => {
-      const scale = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight));
-      const c = document.createElement("canvas");
-      c.width = Math.round(video.videoWidth * scale); c.height = Math.round(video.videoHeight * scale);
-      c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
-      const image = c.toDataURL("image/jpeg", 0.85);
-      snap.disabled = true; snap.textContent = "Reading…"; err.textContent = "";
-      try {
-        const s = await api("/read", { image });
-        const known = (t) => (findPlayer(t) || {}).tag || t || "";
-        draft = newDraft({
-          p1: known(s.p1), p2: known(s.p2), winner: known(s.winner), stocks: s.stocks, length: mmss(s.duration_s),
-          char1: s.char1, char2: s.char2, stats: s.stats,
-          note: s.missing.length ? "Some fields could not be read. Fill them in from the screen." : "Check every field against the screen before you submit.",
-        });
-        renderLog();
-      } catch (e) {
-        if (e.status === 401) return renderLogStart();
-        if (e.status === 422) { snap.disabled = false; snap.textContent = "Read this screen"; err.textContent = e.message; return; }
-        draft = newDraft({ note: e.message });
-        renderLog();
+    if (!document.getElementById("cam")) { stream.getTracks().forEach((t) => t.stop()); return; }   // left this screen meanwhile
+    camera = stream;
+    video.srcObject = stream;
+    status("Looking for the results screen", "warn");
+
+    const canvas = document.createElement("canvas");
+    const grab = () => {
+      const w = video.videoWidth, h = video.videoHeight;
+      if (!w) return null;
+      const scale = Math.min(1, SCAN_LONG_SIDE / Math.max(w, h));
+      canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+      canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/jpeg", 0.85);
+    };
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const key = (s) => [String(s.winner).toLowerCase(), [s.p1, s.p2].map((t) => String(t).toLowerCase()).sort().join("|"), s.stocks, s.duration_s].join("/");
+    const started = Date.now();
+    let streak = 0, streakKey = null;
+
+    while (camera === stream) {     // chrome() clears `camera` when the person leaves this screen
+      if (Date.now() - started > SCAN_MAX_MS) {
+        stopCamera();
+        status("Stopped scanning", "warn");
+        el("hint").textContent = "No steady read after a minute. Type the result in, or go back and scan again.";
+        return;
       }
-    });
+      const image = grab();
+      if (!image) { await wait(200); continue; }
+      let s = null, problem = null;
+      try { s = await api("/read", { image }); } catch (e) { problem = e; }
+      if (camera !== stream) return;
+      if (problem) {
+        if (problem.status === 401) return renderLogStart();
+        streak = 0; streakKey = null; dots(0);
+        if (problem.status === 422) {
+          status("Wrong screen", "down");
+          el("hint").textContent = problem.message;
+        } else if (problem.status === 429) {
+          status("Pausing for a moment", "warn");
+          el("hint").textContent = "Too many frames at once. Scanning resumes in a few seconds.";
+          await wait(5000);
+        } else {
+          stopCamera();
+          draft = newDraft({ note: problem.message });
+          return renderLog();
+        }
+        await wait(SCAN_GAP_MS);
+        continue;
+      }
+      last = s;
+      const loser = s.winner ? (same(s.winner, s.p1) ? s.p2 : s.p1) : null;
+      el("f_w").textContent = s.winner || "–"; el("f_l").textContent = loser || "–";
+      el("f_s").textContent = s.stocks ?? "–"; el("f_t").textContent = mmss(s.duration_s) || "–";
+      el("partial").hidden = !(s.p1 && s.p2);
+      if (!s.missing.length) {
+        const k = key(s);
+        streak = k === streakKey ? streak + 1 : 1;
+        streakKey = k;
+        dots(streak);
+        if (streak >= SCAN_NEED) {
+          stopCamera();
+          draft = toDraft(s, `${SCAN_NEED} reads in a row agreed. Check it against the screen, then submit.`);
+          return renderLog();
+        }
+        status("Reading… hold still", "warn");
+        el("hint").textContent = "Got a full read, checking it against the next frames.";
+      } else {
+        streak = 0; streakKey = null; dots(0);
+        status("Looking for the results screen", "warn");
+        el("hint").textContent = SCAN_HINTS[s.missing[0]] || "Fit both player panels and the stat rows in the frame.";
+      }
+      await wait(SCAN_GAP_MS);
+    }
   }
 
   function renderLog() {

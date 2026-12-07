@@ -33,7 +33,10 @@ RANK_STEPS = (33, 67)      # rank 1 below the first, rank 2 below the second, el
 PLACE_GAMES = 10
 PLACE_OPPONENTS = 5
 LAUNCH_GAMES_PER_PAIR = 2
-FIT_PRIOR = 1.5            # keeps a perfect record finite; about 260 rating points
+# How firmly the launch fit pulls everyone toward START (smaller = firmer). Chosen from a
+# simulated 8-player, everyone-twice launch: a 14-0 player lands around 1755-1770 (top
+# league), 12-2 around 1690, 9-5 around 1570, so an ordinary record stays within a league.
+FIT_PRIOR = 0.8
 
 
 def expected(r_a, r_b):

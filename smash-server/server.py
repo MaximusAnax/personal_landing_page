@@ -77,7 +77,8 @@ ASK_MINUTES = 3             # no stats to compare, same players and winner insid
 MAX_BODY = 3 * 1024 * 1024
 TAG_RE = re.compile(r"^[^\x00-\x1f]{1,20}$")
 # (requests, seconds) per caller for each endpoint; the whole endpoint allows five times that.
-LIMITS = {"read": (12, 60), "games": (20, 600), "resolve": (20, 600), "badcode": (10, 600)}
+# A scan sends a few frames a second until three reads agree, so /read allows a steady stream.
+LIMITS = {"read": (150, 60), "games": (20, 600), "resolve": (20, 600), "badcode": (10, 600)}
 
 DB_PATH = DATA_DIR / "smash.db"
 PUBLIC_DIR = DATA_DIR / "export" / "public" / (EXPORT_KEY or "unset")   # publish export/public/ as it is
@@ -674,7 +675,14 @@ class Handler(BaseHTTPRequestHandler):
 
             if bucket == "read":
                 try:
-                    return self.send(200, reader.read_frame(decode_image(body.get("image"))))
+                    image = decode_image(body.get("image"))
+                    conn = db()
+                    try:
+                        tags = [r["tag"] for r in conn.execute("SELECT tag FROM players ORDER BY id")]
+                    finally:
+                        conn.close()
+                    tags += [t for t in LAUNCH_ROSTER if t.lower() not in {x.lower() for x in tags}]
+                    return self.send(200, reader.read_frame(image, tags))
                 except reader.ReadError as e:
                     raise ApiError(e.status, e.message)
             with write_lock:
