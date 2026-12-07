@@ -22,7 +22,7 @@ The server is built to the "public tools" rule for the Mac mini.
 - **No image is ever written to disk.** The text the reader recognised in each frame is logged (see "Scan log"), so the reader can be improved from real scans.
 - **It binds to one address** (`127.0.0.1` by default) and refuses to bind to all interfaces.
 
-Publishing `data/export/public/` to the static host is a separate job, `publish_export.py`, run from a different account because it holds the storage credential and the server must not. See "Publishing the boards". The static host is not chosen or set up yet, so the boards on the site do not update until it is.
+Publishing `data/export/public/` to the static host is a separate job, `publish_export.py`, run from a different account because it holds the storage credential and the server must not. See "Publishing the boards". The host is Cloudflare R2; its bucket is not set up yet, so the boards on the site do not update until it is.
 
 ## Scoring
 
@@ -128,7 +128,7 @@ The log holds player tags, so it stays on the mini and is never published. A bus
 - It never reads `export/private/` or the scan log, and never prints the key or a credential.
 - It refuses links in the source and leaves the host alone if the source is empty.
 
-**Why not GitHub Pages:** the site repository is public, so a folder named by `EXPORT_KEY` would be listed for anyone browsing it. The boards go to object storage with listing off instead. Which host is not decided yet.
+**Why not GitHub Pages:** the site repository is public, so a folder named by `EXPORT_KEY` would be listed for anyone browsing it. The boards go to object storage with listing off instead: Cloudflare R2, on a subdomain of the site's domain.
 
 **Where it runs:** in a different macOS account from the server. The server makes `export/public/` readable by other accounts and keeps the database, the private export, the scan log and the backups to itself. The folders above `DATA_DIR` must let the publishing account pass through.
 
@@ -136,10 +136,10 @@ Settings, from the environment only, never a file:
 
 | Name | Meaning |
 | --- | --- |
-| `DEST` | `s3` for an S3-compatible bucket, or `dir:/path` for a local folder |
-| `S3_ENDPOINT`, `S3_BUCKET` | Where the bucket is |
+| `DEST` | `s3` for R2 (or any S3-compatible bucket), or `dir:/path` for a local folder |
+| `S3_ENDPOINT`, `S3_BUCKET` | Where the bucket is. For R2 the endpoint is `https://<account id>.r2.cloudflarestorage.com` |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | A token limited to that one bucket |
-| `S3_REGION` | Default `auto` |
+| `S3_REGION` | Default `auto`, which is right for R2 |
 | `PUBLISH_SOURCE` | The `export/public` folder |
 | `PUBLISH_PREFIX` | Folder on the host, default `smash` |
 | `PUBLISH_STATE` | This job's own folder for `publish_state.json` and `publish.log` |
@@ -163,7 +163,14 @@ python3 publish_export.py --watch 5
 
 `--selftest` checks the request signing and needs no settings. `--check` shows what would be published. `--watch` reconciles the host once at start, then uploads changes; if the host is unreachable it keeps the last good boards up and retries.
 
-On the host: leave listing off, allow `GET` from the site's origin (CORS), and set the page's `SMASH_STATE_URL` to the address with `{key}` in it, for example `https://boards.<domain>/smash/{key}/state.json`. The page fetches the file without credentials and looks again about 15 seconds after a write, so a 10-second cache is fine.
+One-time set-up in Cloudflare, still to do:
+
+1. Create the R2 bucket and leave public listing off.
+2. Connect a subdomain to it, for example `boards.<domain>`.
+3. Add a CORS rule that allows `GET` and `HEAD` from the site's origin only.
+4. Create an API token limited to that bucket, with object read and write.
+5. Set the page's `SMASH_STATE_URL` to the address with `{key}` in it: `https://boards.<domain>/smash/{key}/state.json`.
+ The page fetches the file without credentials and looks again about 15 seconds after a write, so a 10-second cache is fine.
 
 ## Settings
 
