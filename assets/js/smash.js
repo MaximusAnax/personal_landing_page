@@ -46,6 +46,46 @@
   const mmss = (s) => (s ? Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") : "");
   const stocksText = (n) => (n === 1 ? "1 stock left" : n + " stocks left");
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const dayOf = (iso) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const timeOf = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+  // ---------- drawing helpers: icons, avatars, league emblems, progress ring ----------
+  const ICONS = {
+    crown: '<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/>',
+    trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8"/>',
+    camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01"/>',
+    users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.500 20a6.500 6.500 0 0 1 13 0M16 4.600a3.500 3.500 0 0 1 0 6.800M18 14.500a6.500 6.500 0 0 1 3.500 5.500"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    chev: '<path d="M9 6l6 6-6 6"/>',
+    pencil: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>',
+    flame: '<path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-9z"/>',
+    shield: '<path d="M12 3l8 3v6c0 4.500-3.200 7.800-8 9-4.800-1.200-8-4.500-8-9V6z"/>',
+    gem: '<path d="M6 4h12l4 6-10 11L2 10z"/><path d="M2 10h20M9 4l-2 6 5 11 5-11-2-6"/>',
+    down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+    up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+    swords: '<path d="M5 4l10 10M19 4L9 14M6 17l3 3M18 17l-3 3M4 20l4-4M20 20l-4-4"/>',
+    flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+    alert: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/>',
+    check: '<path d="M5 12l5 5 9-10"/>',
+    hourglass: '<path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/>',
+    star: '<path d="M12 3l2.700 5.600 6.100.900-4.400 4.300 1 6.100L12 17l-5.400 2.900 1-6.100-4.400-4.300 6.100-.900z"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>',
+  };
+  const icon = (name, cls) => `<svg class="i ${cls || ""}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+  const LEAGUE_ICON = ["down", "shield", "flame", "gem", "crown"];   // worst to best
+  const emblem = (league, cls) => `<span class="emblem l${league} ${cls || ""}">${icon(LEAGUE_ICON[league] || "shield")}</span>`;
+  const leagueOf = (tag) => { const p = state ? state.players.find((q) => same(q.tag, tag)) : null; return p && p.placed ? p.league : null; };
+  const avatar = (tag, cls) => {
+    const lg = leagueOf(tag);
+    return `<span class="av ${lg == null ? "" : "l" + lg} ${cls || ""}" aria-hidden="true">${esc(String(tag).trim().slice(0, 2))}</span>`;
+  };
+  const ring = (done, total, label) => {
+    const c = 2 * Math.PI * 26, part = total ? Math.min(1, done / total) : 0;
+    return `<span class="ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="trk" cx="32" cy="32" r="26"/>
+      <circle class="bar" cx="32" cy="32" r="26" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - part)).toFixed(1)}"/></svg><b class="num">${label}</b></span>`;
+  };
+  const emptyHtml = (ic, title, text) => `<div class="card empty"><div class="ic">${icon(ic)}</div><b>${title}</b>${text}</div>`;
 
   async function api(path, body) {
     let res;
@@ -104,11 +144,11 @@
   function stakesHtml(a, b) {
     const pa = findPlayer(a), pb = findPlayer(b);
     if (state.launch && state.launch.active) {
-      return `<div class="stakes"><p class="muted small">Placement game. No points move until everyone has played everyone twice; then all ratings are worked out together.</p></div>`;
+      return `<div class="note">Placement game. No points move until everyone has played everyone twice; then all ratings are worked out together.</div>`;
     }
     if (!pa || !pb || !pa.placed || !pb.placed) {
       const who = [[a, pa], [b, pb]].filter(([, p]) => !p || !p.placed).map(([t]) => esc(t)).join(" and ");
-      return `<div class="stakes"><p class="muted small">${who} ${!pa || !pb || (!pa.placed && !pb.placed) ? "are" : "is"} still in placement, so the points for this game stay hidden. It still counts.</p></div>`;
+      return `<div class="note">${who} ${!pa || !pb || (!pa.placed && !pb.placed) ? "are" : "is"} still in placement, so the points for this game stay hidden. It still counts.</div>`;
     }
     const hints = [];
     const side = (w, l) => {
@@ -117,11 +157,11 @@
       if (nextLeague(w.league, w.rating + lo) > w.league) hints.push(`A win promotes ${esc(w.tag)} to ${esc(names[nextLeague(w.league, w.rating + lo)])}.`);
       else if (nextLeague(w.league, w.rating + hi) > w.league) hints.push(`A 3-stock win promotes ${esc(w.tag)} to ${esc(names[nextLeague(w.league, w.rating + hi)])}.`);
       if (nextLeague(l.league, l.rating - lo) < l.league) hints.push(`A loss drops ${esc(l.tag)} to ${esc(names[nextLeague(l.league, l.rating - lo)])}.`);
-      return `<div><span>If <b>${esc(w.tag)}</b> wins</span><span class="num">+${lo} to +${hi}</span></div>`;
+      return `<div class="row"><span>If <b>${esc(w.tag)}</b> wins</span><b class="num up">+${lo} to +${hi}</b></div>`;
     };
     const lines = side(pa, pb) + side(pb, pa);
-    return `<div class="stakes">${lines}
-      ${hints.map((h) => `<p class="hint">${h}</p>`).join("")}
+    return `<div class="card stakes">${lines}
+      ${hints.map((h) => `<p class="hint">${icon("star")}<span>${h}</span></p>`).join("")}
       <p class="muted small">The loser drops by the same amount. The higher number is for a 3-stock.</p></div>`;
   }
 
@@ -160,7 +200,8 @@
     tabs.hidden = false;
     tabs.querySelectorAll("a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
     whoBtn.hidden = false;
-    whoBtn.textContent = me() || "Who are you?";
+    whoBtn.className = "who" + (me() ? "" : " empty");
+    whoBtn.innerHTML = me() ? `${avatar(me())}<span class="t">${esc(me())}</span>` : "Who are you?";
   }
   whoBtn.addEventListener("click", () => { location.hash = "#/me"; });
 
@@ -169,7 +210,7 @@
     if (store.get("code", "")) return false;
     chrome("");
     app.innerHTML = `<h1>House code</h1>
-      <p class="muted">Needed to log or change a game. Ask anyone who plays at the house.</p>
+      <p class="lede">Needed to log or change a game. Ask anyone who plays at the house.</p>
       <form id="gate"><label for="code">Code</label>
       <input id="code" type="password" autocomplete="off" required />
       <p class="error" role="alert">${esc(msg || "")}</p>
@@ -184,26 +225,62 @@
 
   // ---------- board ----------
 
+  function podiumHtml(rows) {
+    const slot = (r, cls) => (r ? `<a class="${cls}" href="#/p/${enc(r.tag)}">
+        <span class="av ${leagueOf(r.tag) == null ? "" : "l" + leagueOf(r.tag)}">${cls === "p1" ? icon("crown", "crown") : ""}${esc(r.tag.trim().slice(0, 2))}</span>
+        <span class="who-name">${esc(r.tag)}</span><span class="who-score num">${r.rating}</span>
+        <span class="step">${r.rank}</span></a>` : `<span></span>`);
+    return `<div class="card podium" aria-label="Top three">${slot(rows[1], "p2")}${slot(rows[0], "p1")}${slot(rows[2], "p3")}</div>`;
+  }
+
+  function rankRow(r, period) {
+    const lg = leagueOf(r.tag);
+    const sub = period ? `<span class="num">${r.wins}-${r.losses}</span>`
+      : `${lg == null ? "" : emblem(lg, "sm")}${esc(r.label)} · <span class="num">${r.wins}-${r.losses}</span>`;
+    const gain = period && r.gain ? `<small class="${r.gain > 0 ? "up" : "down"}">${r.gain > 0 ? "▲" : "▼"} ${Math.abs(r.gain)} overall</small>` : "";
+    return `<li class="${same(r.tag, me()) ? "me" : ""}"><a href="#/p/${enc(r.tag)}">
+      <span class="rank num">${r.rank}</span>${avatar(r.tag)}
+      <span class="body"><span class="t">${esc(r.tag)}</span><span class="s">${sub}</span></span>
+      <span class="end num">${r.rating}${gain}</span></a></li>`;
+  }
+
   function boardRows(b, period) {
     if (!b.ranked.length) {
-      return `<p class="muted">${period ? `Nobody has ${b.min_games} games in this period yet.` : "Nobody is placed yet."}</p>`;
+      return emptyHtml("trophy", period ? "Nobody on this board yet" : "Nobody is placed yet",
+        period ? `It takes ${b.min_games} games in this period to appear.` : "Rankings appear once placement is finished.");
     }
-    return `<ol class="board">${b.ranked.slice(0, 10).map((r) => `<li><a href="#/p/${enc(r.tag)}">
-      <span class="rank num">${r.rank}</span>
-      <span class="tag">${esc(r.tag)}<span class="rec">${period ? `<span class="num">${r.wins}-${r.losses}</span>` : `${esc(r.label)} · <span class="num">${r.wins}-${r.losses}</span>`}</span></span>
-      <span class="score num">${r.rating}${period && r.gain ? `<span class="gain ${r.gain > 0 ? "up" : "down"}">${r.gain > 0 ? "▲" : "▼"} ${Math.abs(r.gain)} overall</span>` : ""}</span>
-    </a></li>`).join("")}</ol>`;
+    const rows = b.ranked.slice(0, 10);
+    // Top three stand on the podium; the list carries on from fourth. With fewer than three, everyone is in the list.
+    const showPodium = rows.length >= 3;
+    const rest = showPodium ? rows.slice(3) : rows;
+    const mine = showPodium && rows.slice(0, 3).find((r) => same(r.tag, me()));
+    return `${showPodium ? podiumHtml(rows) : ""}
+      ${mine ? `<ol class="card list">${rankRow(mine, period)}</ol>` : ""}
+      ${rest.length ? `<ol class="card list" style="margin-top:10px">${rest.map((r) => rankRow(r, period)).join("")}</ol>` : ""}`;
+  }
+
+  function leaguesHtml() {
+    const names = state.config.leagues, floors = state.config.league_floors;
+    const mine = leagueOf(me());
+    const rows = names.map((name, i) => {
+      const lo = floors[i], hi = floors[i + 1];
+      const range = lo == null ? `Under ${hi}` : hi == null ? `${lo}+` : `${lo}–${hi - 1}`;
+      const count = state.players.filter((q) => q.placed && q.league === i).length;
+      return `<li class="${mine === i ? "here" : ""}"><div>${emblem(i)}<span class="name">${esc(name)}</span>
+        <span class="range num">${range}</span>${mine === i ? `<span class="you">You</span>` : `<span class="muted small num">${count || ""}</span>`}</div></li>`;
+    }).reverse();
+    return `<h2>Leagues <span class="count">3 ranks in each, 3 is best</span></h2><ol class="card list levels">${rows.join("")}</ol>`;
   }
 
   function awardsHtml(a) {
     if (!a) return "";
-    const card = (k, v, d) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
+    const card = (ic, k, v, d) => `<div class="card award"><span class="ic">${icon(ic)}</span><div><p class="k">${k}</p><div class="v">${v}</div><div class="muted small">${d}</div></div></div>`;
     const cards = [];
-    if (a.most_improved) cards.push(card("Most improved", esc(a.most_improved.tag), `+${a.most_improved.value} rating`));
-    if (a.most_wins) cards.push(card("Most wins", esc(a.most_wins.tag), plural(a.most_wins.value, "win")));
-    if (a.most_stocks) cards.push(card("Most stocks kept", esc(a.most_stocks.tag), plural(a.most_stocks.value, "stock")));
-    if (a.biggest_upset) cards.push(card("Biggest upset", esc(a.biggest_upset.tag), `over ${esc(a.biggest_upset.over)}, +${a.biggest_upset.value}`));
-    return cards.length ? `<h2>Awards</h2><div class="cards">${cards.join("")}</div>` : "";
+    if (a.most_improved) cards.push(card("up", "Most improved", esc(a.most_improved.tag), `+${a.most_improved.value} rating`));
+    if (a.most_wins) cards.push(card("trophy", "Most wins", esc(a.most_wins.tag), plural(a.most_wins.value, "win")));
+    if (a.most_stocks) cards.push(card("shield", "Most stocks kept", esc(a.most_stocks.tag), plural(a.most_stocks.value, "stock")));
+    if (a.biggest_upset) cards.push(card("flame", "Biggest upset", esc(a.biggest_upset.tag), `over ${esc(a.biggest_upset.over)}, +${a.biggest_upset.value}`));
+    return cards.length ? `<h2>Awards</h2><div style="display:grid;gap:10px">${cards.join("")}</div>` : "";
   }
 
   function placementText(p) {
@@ -211,19 +288,34 @@
     return `${pl.games} of ${pl.need_games} games, ${pl.opponents} of ${pl.need_opponents} opponents`;
   }
 
+  // `mine` rows are the reader's own matchups: they show the opponent.
+  function pairRow(r, mine) {
+    return `<li><a href="#/vs/${enc(r.a)}/${enc(r.b)}">${avatar(mine ? r.b : r.a)}
+      <span class="body"><span class="t">${mine ? "vs " + esc(r.b) : esc(r.a) + " vs " + esc(r.b)}</span><span class="s">${plural(r.left, "game")} left</span></span>
+      ${icon("chev", "chev")}</a></li>`;
+  }
+
   function placementHtml() {
     const L = state.launch;
     if (L && L.active) {
-      return `<h2>Placement</h2>
-        <p>${L.done} of ${L.total} placement games played. Ratings and leagues stay hidden until everyone has played everyone twice, then they are all revealed together.</p>
-        ${L.remaining.length ? `<ul class="rows">${L.remaining.map((r) => `<li><a href="#/vs/${enc(r.a)}/${enc(r.b)}">
-          <div class="line1"><span>${esc(r.a)} vs ${esc(r.b)}</span><span class="num">${plural(r.left, "game")} left</span></div></a></li>`).join("")}</ul>` : ""}`;
+      const mine = me() ? L.remaining.filter((r) => same(r.a, me()) || same(r.b, me())) : [];
+      const others = L.remaining.filter((r) => !mine.includes(r));
+      const myLeft = mine.reduce((t, r) => t + r.left, 0);
+      return `<h2>Placement in progress</h2>
+        <div class="card progress">${ring(L.done, L.total, Math.round((100 * L.done) / (L.total || 1)) + "%")}
+          <div><div class="t"><span class="num">${L.done}</span> of <span class="num">${L.total}</span> games played</div>
+          <div class="s">Everyone plays everyone twice. Ratings and leagues stay hidden, then all appear together.</div></div></div>
+        ${me() ? `<h2>Your games left <span class="count num">${myLeft}</span></h2>
+          ${mine.length ? `<ul class="card list">${mine.map((r) => pairRow(same(r.a, me()) ? r : { a: r.b, b: r.a, left: r.left }, true)).join("")}</ul>`
+            : `<div class="note">You have played all your placement games.</div>`}` : ""}
+        ${others.length ? `<h2>${me() ? "Everyone else" : "Games left"} <span class="count num">${others.reduce((t, r) => t + r.left, 0)}</span></h2>
+          <ul class="card list">${others.map((r) => pairRow(r)).join("")}</ul>` : ""}`;
     }
     const waiting = state.players.filter((p) => !p.placed && p.games);
     if (!waiting.length) return "";
-    return `<h2>In placement</h2><ul class="rows">${waiting.map((p) => `<li><a href="#/p/${enc(p.tag)}">
-      <div class="line1"><span>${esc(p.tag)}</span><span class="num">${p.wins}-${p.losses}</span></div>
-      <div class="line2">${placementText(p)}</div></a></li>`).join("")}</ul>`;
+    return `<h2>In placement <span class="count">10 games, 5 opponents</span></h2><ul class="card list">${waiting.map((p) => `<li><a href="#/p/${enc(p.tag)}">
+      ${avatar(p.tag)}<span class="body"><span class="t">${esc(p.tag)}</span><span class="s">${placementText(p)}</span></span>
+      <span class="end num">${p.wins}-${p.losses}</span></a></li>`).join("")}</ul>`;
   }
 
   function renderBoard() {
@@ -240,14 +332,14 @@
     app.innerHTML = `
       <div class="seg" role="group" aria-label="Board">${Object.keys(names).map((k) =>
         `<button type="button" data-kind="${k}" aria-pressed="${k === boardKind}">${names[k]}</button>`).join("")}</div>
-      <div class="sub"><strong>${esc(b.label)}</strong>
+      ${state.launch && state.launch.active && !period ? "" : `<div class="sub"><strong>${esc(b.label)}</strong>
         ${period ? `<button class="link" type="button" id="prev">${boardPrev ? "Show current" : "Show previous"}</button>` : ""}</div>
-      <p class="muted small">${explain}</p>
-      ${boardRows(b, period)}
-      ${period && b.short.length ? `<h2>Still qualifying</h2><ul class="rows">${b.short.map((r) =>
-        `<li><a href="#/p/${enc(r.tag)}"><div class="line1"><span>${esc(r.tag)}</span><span class="num">${r.wins}-${r.losses}</span></div>
-         <div class="line2">${plural(r.needs, "more game")} to appear</div></a></li>`).join("")}</ul>` : ""}
-      ${period ? awardsHtml(b.awards) : placementHtml()}`;
+      <p class="muted small" style="margin-bottom:12px">${explain}</p>`}
+      ${state.launch && state.launch.active && !period ? "" : boardRows(b, period)}
+      ${period && b.short.length ? `<h2>Still qualifying</h2><ul class="card list">${b.short.map((r) =>
+        `<li><a href="#/p/${enc(r.tag)}">${avatar(r.tag)}<span class="body"><span class="t">${esc(r.tag)}</span>
+         <span class="s">${plural(r.needs, "more game")} to appear</span></span><span class="end num">${r.wins}-${r.losses}</span></a></li>`).join("")}</ul>` : ""}
+      ${period ? awardsHtml(b.awards) : placementHtml() + leaguesHtml()}`;
     app.querySelectorAll("[data-kind]").forEach((btn) => btn.addEventListener("click", () => {
       boardKind = btn.dataset.kind; boardPrev = false; renderBoard();
     }));
@@ -270,9 +362,9 @@
     chrome("log");
     const canScan = state.config.scan && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
     app.innerHTML = `<h1>Log a game</h1>
-      <p class="muted">1v1, no items, three stocks. Scan while the stats screen is still up.</p>
-      ${canScan ? `<button class="btn go big" type="button" id="scan">Scan the results screen</button>` : ""}
-      <button class="btn ${canScan ? "" : "go big"}" type="button" id="manual">Type it in</button>
+      <p class="lede">1v1, no items, three stocks. Scan while the stats screen is still up.</p>
+      ${canScan ? `<button class="btn go big" type="button" id="scan">${icon("camera")}Scan the results screen<small>Hold your phone up to the TV</small></button>` : ""}
+      <button class="btn ${canScan ? "" : "go big"}" type="button" id="manual">${icon("pencil")}Type it in</button>
       ${canScan ? "" : `<p class="muted small">Scanning is not available right now, so results are typed in.</p>`}
       <p class="error" role="alert">${esc(msg || "")}</p>`;
     document.getElementById("manual").addEventListener("click", () => { draft = newDraft(); renderLog(); });
@@ -300,20 +392,24 @@
   async function renderScan() {
     chrome("log");
     app.innerHTML = `<h1>Point at the stats screen</h1>
-      <video class="cam" id="cam" autoplay playsinline muted></video>
-      <div class="stakes" aria-live="polite">
+      <div class="camwrap"><video class="cam" id="cam" autoplay playsinline muted></video></div>
+      <div class="card scan" aria-live="polite">
         <p class="scan-status" id="status">Opening the camera</p>
         <p class="muted small" id="hint">${SCAN_AIM} You can start before the stats are up. Frames are read and thrown away; no picture is saved.</p>
         <div class="dots" id="dots" aria-hidden="true"></div>
-        <div><span class="muted">Winner</span><b id="f_w">–</b></div>
-        <div><span class="muted">Loser</span><b id="f_l">–</b></div>
-        <div><span class="muted">Stocks left</span><b class="num" id="f_s">–</b></div>
-        <div><span class="muted">Out at</span><b class="num" id="f_t">–</b></div>
+        <div class="read">
+          <div><span>Winner</span><b id="f_w">–</b></div>
+          <div><span>Loser</span><b id="f_l">–</b></div>
+          <div><span>Stocks left</span><b class="num" id="f_s">–</b></div>
+          <div><span>Out at</span><b class="num" id="f_t">–</b></div>
+        </div>
       </div>
-      <button class="btn" type="button" id="stop" hidden>Stop</button>
-      <button class="btn go" type="button" id="partial" hidden>Use what was read and fill in the rest</button>
-      <button class="btn" type="button" id="again" hidden>Scan again</button>
-      <button class="btn" type="button" id="manual">Type it in instead</button>`;
+      <div class="dock">
+        <button class="btn go" type="button" id="partial" hidden>Use what was read and fill in the rest</button>
+        <div class="row2"><button class="btn" type="button" id="stop" hidden>Stop</button>
+          <button class="btn" type="button" id="again" hidden>Scan again</button>
+          <button class="btn quiet" type="button" id="manual">Type it in</button></div>
+      </div>`;
     const el = (id) => document.getElementById(id);
     const video = el("cam");
     const status = (text, cls) => { el("status").textContent = text; el("status").className = "scan-status " + (cls || ""); };
@@ -481,7 +577,7 @@
     const both = d.p1.trim() && d.p2.trim() && !same(d.p1, d.p2);
     const newTags = [d.p1, d.p2].filter((t) => t.trim() && !findPlayer(t));
     app.innerHTML = `<h1>Confirm the result</h1>
-      ${d.note ? `<p class="muted">${esc(d.note)}</p>` : ""}
+      ${d.note ? `<div class="note">${esc(d.note)}</div>` : ""}
       <form id="log">
         <div class="row2">
           <div><label for="p1">Player 1 tag</label><input id="p1" type="text" list="tags" maxlength="20" autocomplete="off" value="${esc(d.p1)}" /></div>
@@ -493,16 +589,16 @@
         <div class="pick">${[d.p1, d.p2].map((t, i) => `<button type="button" data-winner="${i}" ${t.trim() ? "" : "disabled"}
           aria-pressed="${!!t.trim() && same(t, d.winner)}">${esc(t.trim() || "Player " + (i + 1))}</button>`).join("")}</div>
         <label>Winner's stocks left</label>
-        <div class="pick">${[1, 2, 3].map((n) => `<button type="button" data-stocks="${n}" aria-pressed="${d.stocks === n}">${n}</button>`).join("")}</div>
+        <div class="pick stocks">${[1, 2, 3].map((n) => `<button type="button" data-stocks="${n}" aria-pressed="${d.stocks === n}">${n}</button>`).join("")}</div>
         <label for="len">Loser's "Out at" time (m:ss), if you have it</label>
         <input id="len" type="text" inputmode="numeric" placeholder="2:45" value="${esc(d.length)}" />
         ${both ? stakesHtml(d.p1.trim(), d.p2.trim()) : ""}
+        <p class="muted small" style="margin-top:14px">The game counts as soon as you submit. The player who lost has ${state.config.dispute_hours} hours to dispute it.</p>
         <p class="error" role="alert" id="err"></p>
         <div id="dup"></div>
-        <button class="btn go" type="submit">Submit game</button>
-        <button class="btn" type="button" id="cancel">Start over</button>
-      </form>
-      <p class="muted small">The game counts as soon as you submit. The player who lost has ${state.config.dispute_hours} hours to dispute it.</p>`;
+        <div class="dock"><button class="btn go" type="submit">${icon("check")}Submit game</button>
+          <button class="btn quiet" type="button" id="cancel">Start over</button></div>
+      </form>`;
     const read = () => {
       d.p1 = document.getElementById("p1").value; d.p2 = document.getElementById("p2").value;
       d.length = document.getElementById("len").value;
@@ -548,7 +644,7 @@
       if (e.status === 401) return renderLog();
       if (e.code === "possible_duplicate") {
         button.disabled = false;
-        document.getElementById("dup").innerHTML = `<div class="stakes"><p>${esc(e.message)}</p>
+        document.getElementById("dup").innerHTML = `<div class="card stakes"><p style="margin-top:0"><b>${esc(e.message)}</b></p>
           <p class="muted small">Already logged: ${esc(e.existing.winner)} won with ${stocksText(e.existing.stocks)}, ${when(e.existing.at)}.</p>
           <button class="btn" type="button" id="different">Yes, a different game</button>
           <button class="btn" type="button" id="samegame">No, it is the same game</button></div>`;
@@ -578,14 +674,13 @@
     chrome("log");
     const r = lastResult;
     if (!r) return renderLogStart();
-    const again = `<a class="btn go" href="#/log">Log another</a><a class="btn" href="#/">See the board</a>`;
+    const again = `<div class="row2"><a class="btn go" href="#/log">Log another</a><a class="btn" href="#/">See the board</a></div>`;
     if (r.queued) {
-      app.innerHTML = `<h1>Saved on this phone</h1>
-        <p>The server cannot be reached, so ${esc(r.p1)} vs ${esc(r.p2)} is waiting here. It is sent the next time this page opens with the server back.</p>${again}`;
+      app.innerHTML = `${emptyHtml("hourglass", "Saved on this phone", `<p>The server cannot be reached, so ${esc(r.p1)} vs ${esc(r.p2)} is waiting here. It is sent the next time this page opens with the server back.</p>`)}${again}`;
       return;
     }
     if (r.duplicate) {
-      app.innerHTML = `<h1>Already logged</h1><p>That exact game between ${esc(r.p1)} and ${esc(r.p2)} is already on the board, so it was not added twice.</p>${again}`;
+      app.innerHTML = `${emptyHtml("check", "Already logged", `<p>That exact game between ${esc(r.p1)} and ${esc(r.p2)} is already on the board, so it was not added twice.</p>`)}${again}`;
       return;
     }
     const move = (m) => {
@@ -596,13 +691,13 @@
     };
     const ratingLine = (tag, before, sign) => (before === null || r.delta === null ? ""
       : `<li><span>${esc(tag)}</span><span class="num">${before} to ${before + sign * r.delta}</span></li>`);
-    app.innerHTML = `<div class="result">
-        ${r.phase === "launch" ? `<div class="delta small-delta">Placement</div>` : `<div class="delta num">+${r.delta}</div>`}
+    app.innerHTML = `<div class="card result">
+        ${r.phase === "launch" ? `<span class="emblem">${icon("flag")}</span><div class="delta small-delta">Placement game logged</div>` : `<div class="delta num">+${r.delta}</div>`}
         <p><b>${esc(r.winner)}</b> beat ${esc(r.loser)} with ${stocksText(r.stocks)}.</p>
         <p class="muted">${esc(r.reason)}</p>
       </div>
       <ul class="moves">
-        ${r.events.map((e) => `<li><span>${esc(e.tag)}</span><span class="${eventClass(e)}">${esc(EVENT_TEXT[e.kind](e))}</span></li>`).join("")}
+        ${r.events.map((e) => `<li class="${e.kind === "promoted" || e.kind === "placed" ? "promo" : ""}"><span>${esc(e.tag)}</span><span class="${eventClass(e)}">${esc(EVENT_TEXT[e.kind](e))}</span></li>`).join("")}
         ${ratingLine(r.winner, r.w_before, 1)}${ratingLine(r.loser, r.l_before, -1)}
         ${r.moves.map((m) => `<li>${move(m)}</li>`).join("")}
       </ul>
@@ -611,29 +706,38 @@
 
   // ---------- games ----------
 
-  function gameRow(g) {
+  // `pov` is the player whose page this row is on: the row then reads from their side
+  // ("Beat X" in green, "Lost to X" in red). Without it the row names both players.
+  function gameRow(g, pov) {
     const flag = state.proposals[g.id] ? " · change proposed" : "";
+    const lost = pov && same(g.loser, pov);
+    const title = pov ? (lost ? `Lost to ${esc(g.winner)}` : `Beat ${esc(g.loser)}`) : `${esc(g.winner)} beat ${esc(g.loser)}`;
+    const end = g.delta === null ? `<span class="pill">placement</span>`
+      : `<span class="end num ${lost ? "down" : "up"}">${lost ? "−" : "+"}${g.delta}</span>`;
     return `<li><a href="#/game/${g.id}">
-      <div class="line1"><span>${esc(g.winner)} beat ${esc(g.loser)}</span>${g.delta === null ? `<span class="muted">placement</span>` : `<span class="num up">+${g.delta}</span>`}</div>
-      <div class="line2">${when(g.at)} · ${stocksText(g.stocks)}${g.duration_s ? " · " + mmss(g.duration_s) : ""}${flag}</div>
-    </a></li>`;
+      <span class="date">${dayOf(g.at)}<br>${timeOf(g.at)}</span>
+      <span class="body"><span class="t">${title}</span>
+        <span class="s">${stocksText(g.stocks)}${g.duration_s ? " · " + mmss(g.duration_s) : ""}${flag}</span></span>
+      ${end}</a></li>`;
   }
 
   function renderGames() {
     chrome("games");
     const list = state.games.slice(-60).reverse();
     app.innerHTML = `<h1>Games</h1>
-      ${state.frozen.length ? `<h2>Disputed, not counting until settled</h2><ul class="rows">${state.frozen.map((g) => `<li><a href="#/game/${g.id}">
-        <div class="line1"><span>${esc(g.winner)} beat ${esc(g.loser)}</span><span class="down">disputed</span></div>
-        <div class="line2">${when(g.at)} · ${stocksText(g.stocks)} · disputed by ${esc(g.disputed_by)}</div></a></li>`).join("")}</ul><h2>Counted</h2>` : ""}
-      ${list.length ? `<ul class="rows">${list.map(gameRow).join("")}</ul>` : `<p class="muted">No games yet. Log the first one.</p>`}`;
+      ${state.frozen.length ? `<h2>Disputed <span class="count">not counting until settled</span></h2><ul class="card list">${state.frozen.map((g) => `<li><a href="#/game/${g.id}">
+        <span class="date">${dayOf(g.at)}<br>${timeOf(g.at)}</span>
+        <span class="body"><span class="t">${esc(g.winner)} beat ${esc(g.loser)}</span><span class="s">${stocksText(g.stocks)} · disputed by ${esc(g.disputed_by)}</span></span>
+        <span class="pill down">disputed</span></a></li>`).join("")}</ul><h2>Counted</h2>` : ""}
+      ${list.length ? `<ul class="card list">${list.map((g) => gameRow(g)).join("")}</ul>`
+        : emptyHtml("swords", "No games yet", `<p>Log the first one when a match ends.</p>`) + `<a class="btn go" href="#/log">${icon("camera")}Log a game</a>`}`;
   }
 
   function renderGame(id) {
     chrome("games");
     const frozen = state.frozen.find((x) => x.id === +id);
     const g = frozen || state.games.find((x) => x.id === +id);
-    if (!g) { app.innerHTML = `<h1>Game not found</h1><p class="muted">It may have been removed, or the board has not caught up yet.</p>`; return; }
+    if (!g) { app.innerHTML = emptyHtml("alert", "Game not found", `<p>It may have been removed, or the board has not caught up yet.</p>`); return; }
     const proposal = frozen ? frozen.proposal : state.proposals[g.id];
     const iPlayed = me() && (same(me(), g.p1) || same(me(), g.p2));
     const hoursLeft = frozen ? 0 : state.config.dispute_hours - (Date.now() - new Date(g.posted_at)) / 36e5;
@@ -652,7 +756,7 @@
         ${canDispute ? `<button class="btn" type="button" data-act="dispute">Dispute this game (${Math.ceil(hoursLeft)}h left)</button>
           <p class="muted small">Disputing takes the game off the boards until you both agree.</p>` : ""}
         <label>Winner</label><div class="pick">${[g.p1, g.p2].map((t) => `<button type="button" data-w="${esc(t)}" aria-pressed="${t === g.winner}">${esc(t)}</button>`).join("")}</div>
-        <label>Winner's stocks left</label><div class="pick">${[1, 2, 3].map((n) => `<button type="button" data-s="${n}" aria-pressed="${n === g.stocks}">${n}</button>`).join("")}</div>
+        <label>Winner's stocks left</label><div class="pick stocks">${[1, 2, 3].map((n) => `<button type="button" data-s="${n}" aria-pressed="${n === g.stocks}">${n}</button>`).join("")}</div>
         <button class="btn" type="button" data-propose="change">Propose this correction</button>
         <button class="btn" type="button" data-propose="void">Propose removing the game</button>
         ${frozen ? `<button class="btn" type="button" data-propose="keep">Propose keeping it as logged</button>` : ""}`;
@@ -660,10 +764,15 @@
       actions = `<p class="muted small">${me() ? "Only the two players in a game can dispute or change it." : "Tell the page who you are (top right) to dispute or change a game you played."}</p>`;
     }
 
-    app.innerHTML = `<h1>${esc(g.winner)} beat ${esc(g.loser)}</h1>
-      <p class="muted">${when(g.at)} · ${stocksText(g.stocks)}${g.duration_s ? " · out at " + mmss(g.duration_s) : ""}${g.logged_by ? " · logged by " + esc(g.logged_by) : ""}</p>
-      ${frozen ? `<p class="down">Disputed by ${esc(g.disputed_by)} on ${when(g.disputed_at)}. It does not count until both players agree.</p>`
-        : `<p>${esc(g.reason)}${g.delta === null ? "" : ` <b class="num">${esc(g.winner)} +${g.delta}, ${esc(g.loser)} −${g.delta}.</b>`}</p>`}
+    app.innerHTML = `<div class="card versus">
+        <a class="side" href="#/p/${enc(g.winner)}">${avatar(g.winner, "lg")}<div class="t">${esc(g.winner)}</div>
+          <div class="${g.delta === null ? "muted small" : "up num"}">${g.delta === null ? "won" : "+" + g.delta}</div></a>
+        <div class="mid">beat</div>
+        <a class="side" href="#/p/${enc(g.loser)}">${avatar(g.loser, "lg")}<div class="t">${esc(g.loser)}</div>
+          <div class="${g.delta === null ? "muted small" : "down num"}">${g.delta === null ? "lost" : "−" + g.delta}</div></a></div>
+      <p class="muted small" style="text-align:center;margin-top:10px">${when(g.at)} · ${stocksText(g.stocks)}${g.duration_s ? " · out at " + mmss(g.duration_s) : ""}${g.logged_by ? " · logged by " + esc(g.logged_by) : ""}</p>
+      ${frozen ? `<div class="note down"><b>Disputed by ${esc(g.disputed_by)}</b> on ${when(g.disputed_at)}. It does not count until both players agree.</div>`
+        : `<div class="note">${esc(g.reason)}</div>`}
       ${g.char1 && g.char2 ? `<p class="muted small">${esc(g.p1)} played ${esc(g.char1)}, ${esc(g.p2)} played ${esc(g.char2)}.</p>` : ""}
       ${actions}<p class="error" role="alert" id="err"></p>`;
 
@@ -693,10 +802,12 @@
 
   function renderPlayers() {
     chrome("players");
-    app.innerHTML = `<h1>Players</h1>${state.players.length ? `<ul class="rows">${state.players.map((p) =>
-      `<li><a href="#/p/${enc(p.tag)}"><div class="line1"><span>${esc(p.tag)}</span><span class="num">${p.placed ? p.rating : "in placement"}</span></div>
-       <div class="line2">${p.placed ? esc(p.label) + " · " : ""}<span class="num">${p.wins}-${p.losses}</span>${p.last ? " · last played " + when(p.last) : " · no games yet"}</div></a></li>`).join("")}</ul>`
-      : `<p class="muted">Nobody yet. A player appears the first time their tag is in a logged game.</p>`}`;
+    app.innerHTML = `<h1>Players</h1>${state.players.length ? `<ul class="card list">${state.players.map((p) =>
+      `<li class="${same(p.tag, me()) ? "me" : ""}"><a href="#/p/${enc(p.tag)}">${avatar(p.tag)}
+       <span class="body"><span class="t">${esc(p.tag)}</span>
+       <span class="s">${p.placed ? emblem(p.league, "sm") + esc(p.label) + " · " : ""}<span class="num">${p.wins}-${p.losses}</span>${p.last ? "" : " · no games yet"}</span></span>
+       ${p.placed ? `<span class="end num">${p.rating}</span>` : `<span class="pill">placement</span>`}</a></li>`).join("")}</ul>`
+      : emptyHtml("users", "Nobody yet", `<p>A player appears the first time their tag is in a logged game.</p>`)}`;
   }
 
   function historyOf(tag) {
@@ -717,22 +828,25 @@
 
   function chartHtml(pts) {
     if (pts.length < 3) return `<p class="muted small">The rating chart appears after two games as a placed player.</p>`;
-    const W = 320, H = 150, L = 36, R = 10, T = 30, B = 10;
+    const W = 320, H = 150, L = 36, R = 10, T = 10, B = 10;
     const rs = pts.map((p) => p.r);
     const lo = Math.floor((Math.min(...rs) - 10) / 10) * 10, hi = Math.ceil((Math.max(...rs) + 10) / 10) * 10;
     const x = (i) => L + (i * (W - L - R)) / (pts.length - 1);
     const y = (r) => T + ((hi - r) * (H - T - B)) / (hi - lo);
     const floors = state.config.league_floors.slice(1).filter((f) => f > lo && f < hi);
     const ticks = [...new Set([lo, ...floors, hi])];
-    return `<div class="chart" data-chart>
+    const all = state.config.league_floors, names = state.config.leagues;
+    const cls = (t) => (floors.includes(t) ? "floor f" + all.indexOf(t) : "grid");
+    return `<div class="card chart" data-chart>
       <div class="tip"><span data-tip-l></span><b class="num" data-tip-r></b></div>
       <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Rating after each game, from ${pts[0].r} to ${pts[pts.length - 1].r}">
-        ${ticks.map((t) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/><text class="axis" x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${t}</text>`).join("")}
+        ${ticks.map((t) => `<line class="${cls(t)}" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/><text class="axis" x="${L - 6}" y="${y(t) + 3.5}" text-anchor="end">${t}</text>`).join("")}
         <path class="path" d="${pts.map((p, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(p.r).toFixed(1)).join(" ")}"/>
+        ${pts.length <= 24 ? pts.map((p, i) => `<circle class="pt" r="2" cx="${x(i).toFixed(1)}" cy="${y(p.r).toFixed(1)}"/>`).join("") : ""}
         <line class="cross" data-cross y1="${T}" y2="${H - B}" x1="0" x2="0" visibility="hidden"/>
         <circle class="dot" data-dot r="5" cx="${x(pts.length - 1)}" cy="${y(pts[pts.length - 1].r)}"/>
       </svg>
-      ${floors.length ? `<p class="muted small">Lines at ${floors.join(", ")} are league boundaries.</p>` : ""}</div>`;
+      ${floors.length ? `<div class="legend">${floors.map((f) => `<span class="f${all.indexOf(f)}"><i></i>${esc(names[all.indexOf(f)])} at ${f}</span>`).join("")}</div>` : ""}</div>`;
   }
 
   function wireChart(pts) {
@@ -765,31 +879,39 @@
     return { games, aWins: games.filter((g) => g.winner === a).length, bWins: games.filter((g) => g.winner === b).length };
   }
 
-  function renderPlayer(raw) {
-    chrome("players");
+  function renderPlayer(raw, tab) {
+    chrome(tab || "players");
     const p = findPlayer(raw);
-    if (!p) { app.innerHTML = `<h1>${esc(raw)}</h1><p class="muted">No games logged under this tag yet.</p>`; return; }
+    if (!p) { app.innerHTML = `<div class="hero">${avatar(raw, "lg")}<h1>${esc(raw)}</h1></div>${emptyHtml("swords", "No games yet", `<p>Nothing is logged under this tag so far.</p>`)}
+      ${same(raw, me()) ? `<a class="btn quiet" href="#/me">Not you? Switch player</a>` : ""}`; return; }
     const now = state.boards.current.ranked.find((r) => r.tag === p.tag);
-    const card = (k, v, d) => `<div class="card"><div class="k">${k}</div><div class="v num">${v}</div><div class="d">${d}</div></div>`;
+    const card = (k, v, d, word) => `<div class="card tile"><div class="v num ${word ? "word" : ""}">${v}</div><div class="k">${k}</div><div class="d">${d}</div></div>`;
     const played = state.games.filter((g) => g.winner === p.tag || g.loser === p.tag);
     const opps = [...new Set(played.map((g) => (g.winner === p.tag ? g.loser : g.winner)))];
     const pts = p.placed ? historyOf(p.tag) : [];
     const launching = state.launch && state.launch.active;
-    app.innerHTML = `<h1>${esc(p.tag)}</h1>
-      <p class="muted">${same(p.tag, me()) ? "This is you. " : ""}${p.placed ? (now ? `#${now.rank} right now.` : "Placed, but no game recently enough for the Now board.")
-        : launching ? "In launch placement. Rating and league appear when everyone has played everyone twice."
-        : `In placement: ${placementText(p)}.`}</p>
-      <div class="cards">
-        ${p.placed ? card("League", esc(p.label), "rating " + p.rating) : card("League", "Not placed", "rating hidden")}
+    const isMe = same(p.tag, me());
+    app.innerHTML = `<div class="hero">${avatar(p.tag, "lg")}<div style="min-width:0">
+        <h1>${esc(p.tag)}</h1>
+        <div class="meta">${p.placed ? `<span class="chip">${emblem(p.league, "sm")}${esc(p.label)}</span>` : `<span class="chip plain">In placement</span>`}
+          ${now ? `<span class="chip plain num">#${now.rank} now</span>` : ""}${isMe ? `<span class="chip plain">You</span>` : ""}</div></div></div>
+      ${p.placed ? (now ? "" : `<div class="note">Placed, but no game recently enough for the Now board.</div>`)
+        : launching ? `<div class="note">In launch placement. Rating and league appear when everyone has played everyone twice.</div>`
+        : `<div class="card progress">${ring(p.placement.games, p.placement.need_games, p.placement.games + "/" + p.placement.need_games)}
+            <div><div class="t">In placement</div><div class="s">${placementText(p)}. Rating stays hidden until then.</div></div></div>`}
+      <div class="tiles" style="margin-top:12px">
+        ${p.placed ? card("Rating", p.rating, now ? "#" + now.rank + " on the Now board" : "not on the Now board") : card("Rating", "Hidden", "until placed", true)}
         ${card("Record", `${p.wins}-${p.losses}`, p.games ? Math.round((100 * p.wins) / p.games) + "% won" : "no games")}
         ${card("Stocks kept", p.stocks_kept, p.wins ? (p.stocks_kept / p.wins).toFixed(1) + " per win" : "in wins")}
-        ${card("Opponents", opps.length, "different players faced")}
+        ${card("Opponents", opps.length, "different players")}
       </div>
-      ${me() && !same(p.tag, me()) ? `<a class="btn go" href="#/vs/${enc(me())}/${enc(p.tag)}">You vs ${esc(p.tag)}</a>` : ""}
+      ${me() && !isMe ? `<a class="btn go" href="#/vs/${enc(me())}/${enc(p.tag)}">${icon("swords")}You vs ${esc(p.tag)}</a>` : ""}
+      ${isMe ? `<a class="btn quiet" href="#/me">Not you? Switch player</a>` : ""}
       ${p.placed ? `<h2>Rating after each game</h2>${chartHtml(pts)}` : ""}
-      ${opps.length ? `<h2>Head to head</h2><ul class="rows">${opps.map((o) => { const v = versus(p.tag, o); return `<li><a href="#/vs/${enc(p.tag)}/${enc(o)}">
-        <div class="line1"><span>vs ${esc(o)}</span><span class="num">${v.aWins}-${v.bWins}</span></div></a></li>`; }).join("")}</ul>` : ""}
-      ${played.length ? `<h2>Recent games</h2><ul class="rows">${played.slice(-8).reverse().map(gameRow).join("")}</ul>` : ""}`;
+      ${opps.length ? `<h2>Head to head</h2><ul class="card list">${opps.map((o) => { const v = versus(p.tag, o); return `<li><a href="#/vs/${enc(p.tag)}/${enc(o)}">
+        ${avatar(o)}<span class="body"><span class="t">vs ${esc(o)}</span><span class="s">${plural(v.games.length, "game")}</span></span>
+        <span class="end num">${v.aWins}-${v.bWins}</span></a></li>`; }).join("")}</ul>` : ""}
+      ${played.length ? `<h2>Recent games</h2><ul class="card list">${played.slice(-8).reverse().map((g) => gameRow(g, p.tag)).join("")}</ul>` : ""}`;
     wireChart(pts);
   }
 
@@ -798,24 +920,25 @@
     const pa = findPlayer(rawA), pb = findPlayer(rawB);
     const a = pa ? pa.tag : rawA, b = pb ? pb.tag : rawB;
     const v = versus(a, b);
-    const side = (tag, p, wins) => `<div class="card"><div class="k">${esc(tag)}</div><div class="v num">${plural(wins, "win")}</div>
-      <div class="d">${p && p.placed ? esc(p.label) + " · " + p.rating : "in placement"}</div></div>`;
-    app.innerHTML = `<h1>${esc(a)} vs ${esc(b)}</h1>
-      <div class="cards">${side(a, pa, v.aWins)}${side(b, pb, v.bWins)}</div>
+    const side = (tag, p, wins) => `<a class="side" href="#/p/${enc(tag)}">${avatar(tag, "lg")}<div class="t">${esc(tag)}</div>
+      <div class="w num">${wins}</div><div class="muted small">${p && p.placed ? esc(p.label) : "in placement"}</div></a>`;
+    app.innerHTML = `<h1>Head to head</h1>
+      <div class="card versus">${side(a, pa, v.aWins)}<div class="mid">vs</div>${side(b, pb, v.bWins)}</div>
       <h2>What is at stake</h2>${stakesHtml(a, b)}
-      ${v.games.length ? `<h2>Their games</h2><ul class="rows">${v.games.slice().reverse().map(gameRow).join("")}</ul>` : `<p class="muted">They have not played each other yet.</p>`}`;
+      ${v.games.length ? `<h2>Their games <span class="count num">${v.games.length}</span></h2><ul class="card list">${v.games.slice().reverse().map((g) => gameRow(g)).join("")}</ul>`
+        : emptyHtml("swords", "No games yet", `<p>They have not played each other.</p>`)}`;
   }
 
   function renderMe() {
-    chrome("");
+    chrome("me");
     app.innerHTML = `<h1>Who are you?</h1>
-      <p class="muted">This phone remembers your tag so the page can show your stats and let you dispute your own games. It is not a password.</p>
-      <div>${state.players.map((p) => `<button class="btn ${same(p.tag, me()) ? "go" : ""}" type="button" data-me="${esc(p.tag)}">${esc(p.tag)}</button>`).join("")}</div>
+      <p class="lede">This phone remembers your tag so the page can show your stats and let you dispute your own games. It is not a password.</p>
+      <div class="mepick">${state.players.map((p) => `<button type="button" data-me="${esc(p.tag)}" aria-pressed="${same(p.tag, me())}">${avatar(p.tag)}<span>${esc(p.tag)}</span></button>`).join("")}</div>
       <form id="newme"><label for="tag">Not listed? Enter your in-game tag exactly</label>
         <input id="tag" type="text" maxlength="20" autocomplete="off" />
         <button class="btn" type="submit">Use this tag</button></form>
       ${store.get("code", "") ? `<button class="link" type="button" id="lock">Forget the house code on this phone</button>` : ""}`;
-    const pick = (t) => { store.set("me", t); location.hash = `#/p/${enc(t)}`; };
+    const pick = (t) => { store.set("me", t); location.hash = "#/you"; };
     app.querySelectorAll("[data-me]").forEach((b) => b.addEventListener("click", () => pick(b.dataset.me)));
     document.getElementById("newme").addEventListener("submit", (ev) => {
       ev.preventDefault();
@@ -831,15 +954,15 @@
   function route() {
     if (!STATE_URL) {
       app.innerHTML = TEMPLATE
-        ? `<h1>Open your invite link</h1><p class="muted">This board opens from the link you were sent by someone at the house. Open that link once on this phone and it will be remembered.</p>`
-        : `<h1>Not connected yet</h1><p class="muted">The address of the board data has not been set for this page.</p>`;
+        ? emptyHtml("link", "Open your invite link", `<p>This board opens from the link you were sent by someone at the house. Open that link once on this phone and it will be remembered.</p>`)
+        : emptyHtml("alert", "Not connected yet", `<p>The address of the board data has not been set for this page.</p>`);
       return;
     }
     if (!state) {
       stopCamera();
       tabs.hidden = true;
-      app.innerHTML = `<h1>Board unavailable</h1><p class="muted">The board could not be loaded and this phone has no saved copy. Try again in a bit.</p>
-        <button class="btn" type="button" id="retry">Try again</button>`;
+      app.innerHTML = `${emptyHtml("alert", "Board unavailable", `<p>The board could not be loaded and this phone has no saved copy. Try again in a bit.</p>`)}
+        <button class="btn go" type="button" id="retry">Try again</button>`;
       document.getElementById("retry").addEventListener("click", start);
       return;
     }
@@ -854,6 +977,7 @@
       case "p": return renderPlayer(parts[1] || "");
       case "vs": return renderVs(parts[1] || "", parts[2] || "");
       case "me": return renderMe();
+      case "you": return me() ? renderPlayer(me(), "me") : renderMe();
       default: return renderBoard();
     }
   }
