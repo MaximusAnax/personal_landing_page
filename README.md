@@ -29,7 +29,7 @@ Requires Node 20+.
 | Reading pages (posts, writing index, news, 404) | `src/_includes/layouts/base.njk` and `post.njk`, `assets/css/reader.css`, `assets/js/reader.js` |
 | Post motifs | `src/_includes/motifs/*.njk` with `assets/js/motifs/*.js` |
 | Playbook for publishing a post | `.claude/skills/new-post/SKILL.md` |
-| Smash house leaderboard (page, server, setup) | `src/smash.njk`, `assets/js/smash.js`, `smash-server/README.md` |
+| Smash house leaderboard | Moved to its own repository, [smash-house](https://github.com/MaximusAnax/smash-house). `src/smash.njk` only forwards the old address to it. |
 | Files served at the root (resume, favicon, OG image, robots) | `static/` |
 
 To add a project, append an entry to `projects.js`. The homepage renders it automatically, both as a card in the scrolling WORK section and as a row in the list under it.
