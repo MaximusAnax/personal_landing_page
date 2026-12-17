@@ -68,7 +68,7 @@ consoleLines:
   <div class="fold" id="intro">
   <section class="about" id="about">
     <div class="about__label mono"><span>About</span><span>Bronx, NY → {{ site.location }}</span></div>
-    <figure class="portrait duo"><img src="{{ photos.portrait.src }}" alt="{{ photos.portrait.alt }}" width="{{ photos.portrait.width }}" height="{{ photos.portrait.height }}" style="object-position:{{ photos.portrait.position }}" /></figure>
+    <figure class="portrait duo"><img src="{{ photos.portrait.src | asset }}" alt="{{ photos.portrait.alt }}" width="{{ photos.portrait.width }}" height="{{ photos.portrait.height }}" style="object-position:{{ photos.portrait.position }}" /></figure>
     <div class="about__text">
       <p>Right now that mostly looks like AI agents, because that is where my education and my projects have taken me. But I am not loyal to the domain. I am curious about problems, and I like building the system that makes one go away.</p>
       <p>I found this in a weird place, by the way. I worked at Shake Shack thirty hours a week in high school, and in the middle of a rush I would be rearranging the kitchen in my head instead of just being stressed like a normal person.</p>
