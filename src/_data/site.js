@@ -1,9 +1,11 @@
 module.exports = {
   name: "Abdoul Ndiongue",
   url: "https://abdoulndiongue.com",
-  title: "Abdoul Ndiongue — AI agents & the systems around them",
+  title: "Abdoul Ndiongue. Problem solver and system builder. CMU CS and AI.",
   description:
-    "Carnegie Mellon CS + AI student building AI agents and the memory, evals, and guardrails that make them dependable. Computer-use agent research at CMU; previously Microsoft (Xbox).",
+    "Problem solver and system builder studying CS and AI at Carnegie Mellon. Right now that mostly looks like AI agents, including computer-use agent research at CMU. Previously Microsoft (Xbox).",
+  // The question above the contact links (header panel, footer, reading pages).
+  contactPrompt: "Working on an interesting problem?",
   github: "https://github.com/MaximusAnax",
   githubHandle: "MaximusAnax",
   linkedin: "https://www.linkedin.com/in/abdoulndiongue",

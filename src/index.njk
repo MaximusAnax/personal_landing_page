@@ -12,7 +12,7 @@ consoleLines:
   - Researching why computer-use agents fail.
   - Building Orbit v2, an agent-native memory.
   - President of CMU's Interfraternity Council.
-  - Building something with agents? Say hi →
+  - Working on an interesting problem? Say hi →
 ---
 <header class="head">
   <a class="head__logo" href="#top" aria-label="{{ site.name }}, home"><svg class="logo" viewBox="0 0 44 32"><use href="#mono"/></svg></a>
@@ -32,12 +32,12 @@ consoleLines:
   <a href="{{ site.instagram }}">Instagram</a>
   <a href="{{ site.resume }}">Resume (PDF)</a>
   <a href="/abdoul-ndiongue.vcf">Save contact</a>
-  <button type="button" class="share-btn" data-share-title="{{ site.name }}" data-share-text="{{ site.name }}: AI agents and the systems around them" data-share-url="{{ site.url }}">Share</button>
+  <button type="button" class="share-btn" data-share-title="{{ site.name }}" data-share-text="{{ site.title }}" data-share-url="{{ site.url }}">Share</button>
 {% endmacro %}
 
 {# Contact, one tap away from anywhere on the page. The same details sit in the footer for anyone without JS. #}
 <aside class="contact" id="contact-panel" aria-label="Contact" hidden>
-  <p class="contact__q">Building something with agents?</p>
+  <p class="contact__q">{{ site.contactPrompt }}</p>
   <div class="chips mono"><a class="chip--mail" href="mailto:{{ site.email }}">{{ site.email }}</a><button type="button" data-copy="{{ site.email }}">Copy</button></div>
   <div class="chips mono">{{ contactLinks() }}</div>
 </aside>
@@ -50,32 +50,39 @@ consoleLines:
       <h1 class="hero__title"><span class="word w1">Abdoul</span><svg class="star" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 0c1 10 6 15 16 16-10 1-15 6-16 16-1-10-6-15-16-16C10 15 15 10 16 0z"/></svg><span class="word w2">Ndiongue</span></h1>
     </div>
     <div class="sep sep--info"><b>▶</b><span>Carnegie Mellon · CS + AI · Class of '27</span><i class="grow"></i><span class="code" aria-hidden="true">1011010011010110</span><i></i><span>{{ site.location }}</span><b>◀</b></div>
-  </section>
-
-  {# Second screen: the pitch and buttons, then About. Together they fill one screen under the pinned header
-     whenever the content fits (it runs longer on phones). #}
-  <div class="fold" id="intro">
-  <div class="hero__lede">
-      <p>I build AI agents and the systems around them: the memory, evals and guardrails that make them dependable.</p>
+    {# Still the first screen: the standard I am aiming at, then what that looks like right now.
+       The "now" strip is deliberately the smallest thing here; it is current work, not the identity. #}
+    <div class="hero__lede">
+      <p><span>I want to be an immaculate problem solver.</span> <span>That is the whole thing, really.</span></p>
       <div class="hero__cta mono"><a class="btn btn--fill" href="#work">See the work ↓</a><a class="btn" href="{{ site.resume }}">Resume</a><button class="btn" type="button" data-contact>Contact</button></div>
-  </div>
-
-  {# About: photo first, then the short introduction, then the "now" strip. Experience follows directly. #}
-  <section class="about" id="about">
-    <div class="about__label mono"><span>About</span><span>Bronx, NY → {{ site.location }}</span></div>
-    <figure class="portrait duo"><img src="{{ photos.portrait.src }}" alt="{{ photos.portrait.alt }}" width="{{ photos.portrait.width }}" height="{{ photos.portrait.height }}" style="object-position:{{ photos.portrait.position }}" /></figure>
-    <div class="about__text">
-      <p class="about__lead">I grew up in the Bronx, and I found out what I like doing behind the counter at Shake Shack.</p>
-      <p>I worked there thirty hours a week in high school. About twenty of us shared one cramped kitchen, orders got lost in the noise, and everyone was irritable. I was having a great time, because every jam was a system I could redesign in my head. I still look at things that way: everything could be worse, so everything could be better.</p>
-      <p>Now the systems are AI agents. I research why computer-use agents fail at CMU's Machine Learning Department, build my own agent systems on the side, and spent a summer at Microsoft on Xbox. I have been the long shot in most rooms I've walked into. I'm the comeback that hasn't finished yet.</p>
-      <p class="about__motto mono">I solve, therefore I am.</p>
     </div>
     <dl class="facts">
       {%- for item in now %}
       <div><dt class="mono">{{ item.label }}</dt><dd>{{ item.text }}</dd></div>
       {%- endfor %}
-      <div><dt class="mono">Based in</dt><dd>{{ site.location }}</dd></div>
     </dl>
+  </section>
+
+  {# Second screen: About. It continues straight on from the line above, so it opens mid-thought.
+     Order of ideas: current work, where I found this, the three directions, generalist, ambition. #}
+  <div class="fold" id="intro">
+  <section class="about" id="about">
+    <div class="about__label mono"><span>About</span><span>Bronx, NY → {{ site.location }}</span></div>
+    <figure class="portrait duo"><img src="{{ photos.portrait.src }}" alt="{{ photos.portrait.alt }}" width="{{ photos.portrait.width }}" height="{{ photos.portrait.height }}" style="object-position:{{ photos.portrait.position }}" /></figure>
+    <div class="about__text">
+      <p>Right now that mostly looks like AI agents, because that is where my education and my projects have taken me. But I am not loyal to the domain. I am curious about problems, and I like building the system that makes one go away.</p>
+      <p>I found this in a weird place, by the way. I worked at Shake Shack thirty hours a week in high school, and in the middle of a rush I would be rearranging the kitchen in my head instead of just being stressed like a normal person.</p>
+      <p>I am curious in a few directions at once.</p>
+      <p>There is the physical one. I do not know what my body can do yet, and I want to find out what my peak actually looks like. Calisthenics is most of that, and so is getting outside whenever I can.</p>
+      <p>There is the technical one. A failed agent trajectory can keep me up later than it should. I will rebuild the same system three times if the third version is honest about what the first two got wrong.</p>
+      <p>And there is everything else. Philosophy, music, art, finance. I read well outside of tech because most interesting problems do not stay inside one field, and I would rather notice the connection than miss it.</p>
+      <p>I think I am a generalist by nature, and I have stopped treating that as a lack of focus. The problems I care about are usually too big for one specialty anyway.</p>
+      <p>Somebody has to hold the whole thing, break it into pieces, and know which pieces belong to a person who can execute them better than I can. That is the level I want to operate at.</p>
+      <p>I still want to stay technical. I just do not think technical and broad are opposites.</p>
+      <p>I am Abdoul. Bronx kid, CS and AI at CMU.</p>
+      <p>I will say the quiet part out loud. I want to get to a point where I can honestly call myself the best problem solver in the world. I am not there. This site is me showing the work on the way.</p>
+      <p class="about__motto mono">I solve, therefore I am.</p>
+    </div>
   </section>
 
   </div>
@@ -202,7 +209,7 @@ consoleLines:
 
 <footer class="foot" id="contact">
   <div class="foot__contact">
-    <p>Building something with agents?</p>
+    <p>{{ site.contactPrompt }}</p>
     <h2><a href="mailto:{{ site.email }}">Let's talk.</a></h2>
     <div class="chips mono"><a class="chip--mail" href="mailto:{{ site.email }}">{{ site.email }}</a><button type="button" data-copy="{{ site.email }}">Copy</button>{{ contactLinks() }}</div>
   </div>

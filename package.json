@@ -1,7 +1,7 @@
 {
   "name": "abdoulndiongue-site",
   "private": true,
-  "description": "Source for abdoulndiongue.com — Eleventy, no client framework.",
+  "description": "Source for abdoulndiongue.com. Eleventy, no client framework.",
   "scripts": {
     "build": "eleventy",
     "dev": "eleventy --serve --port 8080",

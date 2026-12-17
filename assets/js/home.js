@@ -57,8 +57,8 @@ function fitTitle() {
   const w1 = $('.w1', t).getBoundingClientRect().width, w2 = $('.w2', t).getBoundingClientRect().width, st = 34, gap = 12;
   const need = one ? w1 + w2 + st + gap * 2 : Math.max(w1 + st + gap, w2);
   t.style.fontSize = (avail / need * 99) + 'px';
-  // Never taller than the wave field allows: keep clear of the scroll cue underneath.
-  const h = t.offsetHeight, max = t.parentElement.clientHeight - 150;
+  // Never taller than the wave field allows: keep clear of the scroll cue underneath (--reserve, set in home.css).
+  const h = t.offsetHeight, max = t.parentElement.clientHeight - (parseFloat(getComputedStyle(t).getPropertyValue('--reserve')) || 150);
   if (h > max && max > 40) t.style.fontSize = (parseFloat(t.style.fontSize) * max / h) + 'px';
 }
 resizers.push(fitTitle);

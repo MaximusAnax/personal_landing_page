@@ -1,4 +1,4 @@
-{%- set pageTitle = (title + " — " + site.name) if title else site.title -%}
+{%- set pageTitle = (title + " · " + site.name) if title else site.title -%}
 {%- set pageDesc = description if description else site.description -%}
 {%- set canonical = site.url + page.url -%}
 <meta charset="utf-8" />
