@@ -75,12 +75,12 @@ codes.push(...$$('.sep .code'));
 $$('[data-copy]').forEach(b => b.addEventListener('click', () => { const t = b.textContent, done = m => { b.textContent = m; setTimeout(() => { b.textContent = t; }, 1400); }; try { navigator.clipboard.writeText(b.dataset.copy).then(() => done('Copied'), () => done(b.dataset.copy)); } catch (e) { done(b.dataset.copy); } }));
 if (!reduce) setInterval(() => codes.forEach(c => { c.textContent = [...c.textContent].map(ch => Math.random() > .1 ? ch : (Math.random() > .5 ? '1' : '0')).join(''); }), 90);
 
-/* console */
-{
-  const el = $('#console'), msgs = JSON.parse(el.dataset.msgs || '[""]');
+/* console: each [data-msgs] element types its own lines (the header on wide screens, the line under the standard on narrow ones) */
+$$('[data-msgs]').forEach(el => {
+  const msgs = JSON.parse(el.dataset.msgs || '[""]');
   let mi = 0, n = 0, hold = 0;
   if (!reduce) setInterval(() => { if (hold > 0) { hold--; return; } const m = msgs[mi]; n++; el.textContent = m.slice(0, n) + '▌'; if (n >= m.length) { hold = 45; n = 0; mi = (mi + 1) % msgs.length; } }, 45);
-}
+});
 
 /* waves */
 {

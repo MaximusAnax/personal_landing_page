@@ -12,11 +12,12 @@ consoleLines:
   - Researching why computer-use agents fail.
   - Building Orbit v2, an agent-native memory.
   - President of CMU's Interfraternity Council.
-  - Working on an interesting problem? Say hi →
+consoleInvite: Working on an interesting problem? Say hi →
+longVersion: /blog/the-long-version/
 ---
 <header class="head">
   <a class="head__logo" href="#top" aria-label="{{ site.name }}, home"><svg class="logo" viewBox="0 0 44 32"><use href="#mono"/></svg></a>
-  <div class="head__console mono" aria-hidden="true"><span id="console" data-msgs="{{ consoleLines | dump }}">{{ consoleLines[0] }}</span></div>
+  <div class="head__console mono" aria-hidden="true"><span data-msgs="{{ consoleLines.concat([consoleInvite]) | dump }}">{{ consoleLines[0] }}</span></div>
   <a class="head__nav" href="#work">Work</a>
   <a class="head__nav d-only" href="#lab">Lab</a>
   <a class="head__nav d-only" href="#writing">Writing</a>
@@ -50,21 +51,17 @@ consoleLines:
       <h1 class="hero__title"><span class="word w1">Abdoul</span><svg class="star" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 0c1 10 6 15 16 16-10 1-15 6-16 16-1-10-6-15-16-16C10 15 15 10 16 0z"/></svg><span class="word w2">Ndiongue</span></h1>
     </div>
     <div class="sep sep--info"><b>▶</b><span>Carnegie Mellon · CS + AI · Class of '27</span><i class="grow"></i><span class="code" aria-hidden="true">1011010011010110</span><i></i><span>{{ site.location }}</span><b>◀</b></div>
-    {# Still the first screen: the standard I am aiming at, then what that looks like right now.
-       The "now" strip is deliberately the smallest thing here; it is current work, not the identity. #}
+    {# Still the first screen: the standard I am aiming at, and nothing else. Current work is one typed line:
+       in the header on wide screens, here under the standard where the header has no room for it. #}
     <div class="hero__lede">
-      <p><span>I want to be an immaculate problem solver.</span> <span>That is the whole thing, really.</span></p>
-      <div class="hero__cta mono"><a class="btn btn--fill" href="#work">See the work ↓</a><a class="btn" href="{{ site.resume }}">Resume</a><button class="btn" type="button" data-contact>Contact</button></div>
+      <p class="hero__std"><span>I want to be an immaculate problem solver.</span> <span>That is the whole thing, really.</span></p>
+      <p class="hero__now mono" aria-hidden="true"><span data-msgs="{{ consoleLines | dump }}">{{ consoleLines[0] }}</span></p>
     </div>
-    <dl class="facts">
-      {%- for item in now %}
-      <div><dt class="mono">{{ item.label }}</dt><dd>{{ item.text }}</dd></div>
-      {%- endfor %}
-    </dl>
   </section>
 
-  {# Second screen: About. It continues straight on from the line above, so it opens mid-thought.
-     Order of ideas: current work, where I found this, the three directions, generalist, ambition. #}
+  {# Second screen: About, the short version. It continues from the line above, so it opens mid-thought.
+     Order of ideas: current work, where I found this, curiosity, ambition. The full version is a post ({{ longVersion }});
+     every sentence here is taken from it unchanged. Then the "now" strip, and Experience follows directly. #}
   <div class="fold" id="intro">
   <section class="about" id="about">
     <div class="about__label mono"><span>About</span><span>Bronx, NY → {{ site.location }}</span></div>
@@ -72,17 +69,15 @@ consoleLines:
     <div class="about__text">
       <p>Right now that mostly looks like AI agents, because that is where my education and my projects have taken me. But I am not loyal to the domain. I am curious about problems, and I like building the system that makes one go away.</p>
       <p>I found this in a weird place, by the way. I worked at Shake Shack thirty hours a week in high school, and in the middle of a rush I would be rearranging the kitchen in my head instead of just being stressed like a normal person.</p>
-      <p>I am curious in a few directions at once.</p>
-      <p>There is the physical one. I do not know what my body can do yet, and I want to find out what my peak actually looks like. Calisthenics is most of that, and so is getting outside whenever I can.</p>
-      <p>There is the technical one. A failed agent trajectory can keep me up later than it should. I will rebuild the same system three times if the third version is honest about what the first two got wrong.</p>
-      <p>And there is everything else. Philosophy, music, art, finance. I read well outside of tech because most interesting problems do not stay inside one field, and I would rather notice the connection than miss it.</p>
-      <p>I think I am a generalist by nature, and I have stopped treating that as a lack of focus. The problems I care about are usually too big for one specialty anyway.</p>
-      <p>Somebody has to hold the whole thing, break it into pieces, and know which pieces belong to a person who can execute them better than I can. That is the level I want to operate at.</p>
-      <p>I still want to stay technical. I just do not think technical and broad are opposites.</p>
-      <p>I am Abdoul. Bronx kid, CS and AI at CMU.</p>
+      <p>I am curious in a few directions at once. I do not know what my body can do yet, and I want to find out what my peak actually looks like. A failed agent trajectory can keep me up later than it should. And there is everything else. Philosophy, music, art, finance.</p>
       <p>I will say the quiet part out loud. I want to get to a point where I can honestly call myself the best problem solver in the world. I am not there. This site is me showing the work on the way.</p>
-      <p class="about__motto mono">I solve, therefore I am.</p>
+      <p class="about__end mono"><span class="about__motto">I solve, therefore I am.</span><a href="{{ longVersion }}">The long version →</a></p>
     </div>
+    <dl class="facts">
+      {%- for item in now %}
+      <div><dt class="mono">{{ item.label }}</dt><dd>{{ item.text }}</dd></div>
+      {%- endfor %}
+    </dl>
   </section>
 
   </div>

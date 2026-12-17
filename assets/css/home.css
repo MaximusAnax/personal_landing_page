@@ -57,9 +57,9 @@ h1,h2,h3,p,dl,dd{margin:0}
 }
 
 /* hero */
-/* The first screen: wave field with the name, the info strip, the standard, the "now" strip. With the 64px header
-   and the 16px top frame it fills exactly one screen. The wave field gives up the height the text needs, down to a
-   floor; on a very short window the hero runs past the screen instead of crushing the name. */
+/* The first screen: wave field with the name, the info strip, the standard. With the 64px header and the 16px top
+   frame it fills exactly one screen. The wave field gives up the height the text needs, down to a floor; on a very
+   short window the hero runs past the screen instead of crushing the name. */
 .hero{display:flex;flex-direction:column;min-height:calc(100vh - 80px);min-height:calc(100svh - 80px)}
 .hero__title.one{justify-content:center}
 .hero__waves{flex:1;min-height:200px;position:relative;cursor:crosshair}
@@ -98,31 +98,17 @@ h1,h2,h3,p,dl,dd{margin:0}
 .star{width:.34em;height:.34em;flex:none;fill:var(--accent);animation:spin 14s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 
-.hero__lede{padding:18px 20px 20px;display:flex;flex-wrap:wrap;gap:14px 40px;align-items:center;justify-content:space-between;flex:none}
-.hero__lede p{font-size:clamp(1.6rem,2.7vw,2.5rem);line-height:1.08;letter-spacing:-.015em;flex:1 1 300px;text-wrap:balance}
-.hero__lede p span{display:block}
-.hero__cta{display:flex;flex-wrap:wrap;gap:8px}
-/* Phones: the pinned header already carries Work, Resume and Say hi, so the first screen keeps its room for the words. */
-@media (max-width:759px){.hero__cta{display:none}}
-.btn{display:inline-block;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;background:none;border-radius:0;cursor:pointer;border:var(--line);padding:10px 14px;text-decoration:none;transition:background-color .25s,color .25s,border-color .25s}
-.btn:hover{background:var(--ink);color:var(--paper)}
-.btn--fill{background:var(--ink);color:var(--paper)}
-.btn--fill:hover{background:var(--accent);border-color:var(--accent)}
+/* The standard: the one statement on the first screen. Each of its two sentences keeps its own line. */
+.hero__lede{display:grid;gap:14px;padding:22px 20px 26px;flex:none}
+.hero__std{font-size:clamp(1.6rem,3vw,2.8rem);line-height:1.08;letter-spacing:-.015em;text-wrap:balance}
+.hero__std span{display:block}
+/* Current work as one typed line. Wide screens show it in the header console, so it only appears here below 900px,
+   where the header hides the console. One line, never wrapped: it must not push the first screen around as it types. */
+.hero__now{font-size:clamp(8.5px,2.75vw,10px);letter-spacing:.04em;line-height:1.5;min-height:1.5em;white-space:nowrap;overflow:hidden}
+@media (min-width:900px){.hero__now{display:none}}
 .sep--info{text-transform:uppercase}
 
-/* "now" strip: current work, kept small under the standard. Label beside the text on phones, above it on wider screens. */
-.facts{display:grid;padding:0 20px;border-top:var(--line);flex:none}
-.facts div{display:grid;grid-template-columns:6.4rem minmax(0,1fr);gap:0 10px;align-items:baseline;padding:7px 0}
-.facts div+div{border-top:var(--line)}
-.facts dd{font-size:1.05rem;line-height:1.2}
-@media (min-width:760px){
-  .facts{grid-template-columns:repeat(3,minmax(0,1fr));padding:0}
-  .facts div{grid-template-columns:none;gap:5px;align-content:start;padding:12px 20px 14px}
-  .facts div+div{border-top:0;border-left:var(--line)}
-  .facts dd{font-size:1.15rem}
-}
-
-/* second screen: About fills at least one screen under the 64px pinned header */
+/* second screen: About fills one screen under the 64px pinned header whenever it fits (it runs longer on phones) */
 .fold{display:flex;flex-direction:column;min-height:calc(100vh - 64px);min-height:calc(100svh - 64px);border-top:var(--line)}
 .fold .about{flex:1}
 
@@ -134,23 +120,31 @@ h1,h2,h3,p,dl,dd{margin:0}
 .portrait{margin:0;border:var(--line);aspect-ratio:4/5;width:min(100%,15rem);overflow:hidden}
 .portrait img{display:block;width:100%;height:100%;object-fit:cover;object-position:center 22%}
 .about__text{display:grid;align-content:start;gap:1em;max-width:34em;font-size:clamp(1.2rem,1.45vw,1.45rem);line-height:1.38}
-.about__motto{justify-self:start;border:1px solid var(--accent);color:var(--accent);padding:4px 9px;margin-top:.4em}
+/* The motto closes the copy; the link beside it goes to the full version. */
+.about__end{display:flex;flex-wrap:wrap;align-items:center;gap:12px 22px;margin-top:.4em}
+.about__motto{border:1px solid var(--accent);color:var(--accent);padding:4px 9px}
+.about__end a{color:var(--accent);text-underline-offset:.2em}
+.about__end a:hover{color:var(--ink)}
+/* "now" strip: current work, closing About and leading into Experience */
+.facts{display:grid}
+.facts div{display:grid;gap:6px;align-content:start;padding:14px 0;border-top:var(--line)}
+.facts dd{font-size:1.3rem;line-height:1.18;letter-spacing:-.01em}
 @media (min-width:760px){
-  /* The text runs longer than the photo, so the photo holds its place under the header while the text scrolls by. */
-  .about{grid-template-columns:minmax(200px,22vw) minmax(0,1fr);align-items:start;padding-block:clamp(28px,5vh,72px) clamp(40px,7vh,88px);row-gap:clamp(16px,3.2vh,32px)}
-  .about__label{grid-column:1/-1}
-  .portrait{width:100%;position:sticky;top:88px}
+  .about{grid-template-columns:minmax(200px,22vw) minmax(0,1fr);grid-template-rows:auto 1fr auto;align-items:center;padding-block:clamp(24px,4.5vh,72px);row-gap:clamp(16px,3.2vh,32px)}
+  .about__label,.facts{grid-column:1/-1}
+  .portrait{width:100%}
+  .facts{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:28px}
 }
 
-/* Short, wide windows (small laptops): tighten the first screen and About. */
+/* Short, wide windows (small laptops): tighten the first screen and About so About still fits one screen. */
 @media (min-width:760px) and (max-height:820px){
-  .hero__lede{padding-block:12px 14px}
-  .hero__lede p{font-size:clamp(1.5rem,2.3vw,2.1rem)}
-  .facts div{padding:9px 20px 10px;gap:3px}
-  .facts dd{font-size:1.05rem}
+  .hero__lede{padding-block:14px 18px}
+  .hero__std{font-size:clamp(1.5rem,2.5vw,2.3rem)}
   .about{grid-template-columns:auto minmax(0,1fr)}
   .portrait{height:min(40vh,22vw * 1.25);width:auto}
   .about__text{font-size:clamp(1.02rem,1.25vw,1.2rem);line-height:1.34;gap:.75em}
+  .facts div{padding:10px 0;gap:3px}
+  .facts dd{font-size:1.12rem}
 }
 
 /* photos: champagne duotone at rest, true color on hover */
