@@ -31,6 +31,25 @@ const loop = t => { const dt = clamp((t - lt) / 16.67, .2, 3) || 1; lt = t; for 
 let rq = 0;
 addEventListener('resize', () => { cancelAnimationFrame(rq); rq = requestAnimationFrame(() => resizers.forEach(f => f())); });
 
+/* photos: two inks at first, true color as they arrive (the styles are under "photos" in home.css) */
+$$('.duo').forEach(d => {
+  const im = $('img', d); if (!im) return;
+  const c = im.cloneNode(); c.className = 'duo__c'; c.alt = ''; c.setAttribute('aria-hidden', 'true'); im.after(c); d.classList.add('duo--live');
+});
+// A photo that sits in the page fills as it scrolls up into place. It is still in two inks when its top edge is a fifth of
+// the way up the screen, about half full once the whole photo is in view, and full when its middle is just below the middle
+// of the screen. It empties again on the way back up.
+$$('.portrait.duo,.index__photo.duo').forEach(d => {
+  let cur = -1, shown = '', last = 0;
+  addTicker(d, () => {
+    const r = d.getBoundingClientRect(), vh = innerHeight, target = clamp((vh * .8 - r.top) / (vh * .247 + r.height / 2), 0, 1);
+    // Ease toward the target so a mouse wheel does not fill in steps. After time off screen, start from where the photo is now.
+    const now = performance.now(), fresh = cur < 0 || now - last > 150; last = now;
+    cur = fresh || reduce || Math.abs(target - cur) < .002 ? target : cur + (target - cur) * .18;
+    const v = cur.toFixed(3); if (v !== shown) d.style.setProperty('--c', shown = v);
+  });
+});
+
 /* noise */
 const perm = new Uint8Array(512);
 { const p = [...Array(256).keys()]; for (let i = 255; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [p[i], p[j]] = [p[j], p[i]]; } for (let i = 0; i < 512; i++) perm[i] = p[i & 255]; }
@@ -117,7 +136,7 @@ $$('[data-msgs]').forEach(el => {
 /* work */
 {
   const sec = $('#work'), pin = $('.work__pin'), mask = $('.work__mask'), ring = $('.work__ring'), scene = $('#scene'), hint = $('.work__hint');
-  const cards = $$('.card', scene).map((el, k) => ({ el, y: (k % 2 ? 1 : -1) * (4 + (k * 37 % 9)), w: 0 })), N = cards.length;
+  const cards = $$('.card', scene).map((el, k) => ({ el, duo: $('.duo', el), y: (k % 2 ? 1 : -1) * (4 + (k * 37 % 9)), w: 0 })), N = cards.length;
   // A card opens its full write-up in the list below and collapses the others.
   const openEntry = (id, scroll) => {
     const d = document.getElementById(id); if (!d || d.tagName !== 'DETAILS') return false;
@@ -165,6 +184,8 @@ $$('[data-msgs]').forEach(el => {
     cards.forEach((card, k) => {
       const q = clamp((c - (k + .5) / N) / (.9 / N), -1, 1), vis = Math.abs(q) < 1 && o > .5;
       card.el.style.visibility = vis ? 'visible' : 'hidden'; if (!vis) return;
+      // q runs from -1 (entering on the right) through 0 (middle) to 1 (leaving on the left). A photo is in full color just before the middle.
+      if (card.duo) card.duo.style.setProperty('--c', clamp((q + .8) / .6, 0, 1).toFixed(2));
       const e = q * q * q * .75 + q * .25, R = vw / 2 + card.w * .7;
       // While a card is in the middle of the screen it sits above every letter, so its text is never covered.
       // Further out (entering or leaving) it drops back between the letter layers for depth.
@@ -178,7 +199,7 @@ $$('[data-msgs]').forEach(el => {
 /* way */
 {
   const sec = $('#way'), svg = $('.way__rays'), path = $('path', svg), face = $('.way__face'), wrap = $('#objs');
-  const objs = $$('.obj', wrap).map((el, i) => ({ el, i, state: 'idle' }));
+  const objs = $$('.obj', wrap).map((el, i) => ({ el, i, state: 'idle', photo: el.classList.contains('duo') }));
   let W = 0, H = 0, cx = 0, cy = 0, lastThrow = 0, delay = 600; const ptr = { x: 0, y: 0 };
   const size = () => {
     W = sec.clientWidth; H = sec.clientHeight; cx = W / 2; cy = face.offsetTop + face.offsetHeight / 2;
@@ -219,6 +240,8 @@ $$('[data-msgs]').forEach(el => {
         if (o.z > 720) { o.state = 'idle'; o.el.style.opacity = 0; continue; }
       }
       o.el.style.opacity = o.s;
+      // Photo tiles start far away in two inks and are in full color by about half of full size (z from -3000 to -800).
+      if (o.photo) o.el.style.setProperty('--c', clamp((o.z + 3000) / 2200, 0, 1).toFixed(2));
       o.el.style.transform = `translate(-50%,-50%) translate3d(${o.x.toFixed(1)}px,${o.y.toFixed(1)}px,${o.z.toFixed(1)}px) rotateX(${o.rx.toFixed(1)}deg) rotateY(${o.ry.toFixed(1)}deg)`;
     }
   };
