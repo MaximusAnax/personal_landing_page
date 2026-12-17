@@ -14,13 +14,13 @@ motif:
 
 Side projects are not distractions from school or work. For me, they are the fastest way to learn what I actually care about building.
 
-When I shipped my first maze game in November 2023, I was not trying to start a company. I wanted to prove I could take an idea from zero to something playable. That loop—problem, prototype, polish—still drives every project on my portfolio.
+When I shipped my first maze game in November 2023, I was not trying to start a company. I wanted to prove I could take an idea from zero to something playable. That loop (problem, prototype, polish) still drives every project on my portfolio.
 
 ## What I look for in a side project
 
-1. **A real constraint** — limited time, unclear APIs, or messy data forces better decisions.
-2. **Something I would use** — Orbit started because I wanted structured memory for relationships, not because "AI apps" were trending.
-3. **A path to depth** — I prefer projects where v1 is simple but v3 can get technically interesting.
+1. **A real constraint:** limited time, unclear APIs, or messy data forces better decisions.
+2. **Something I would use:** Orbit started because I wanted structured memory for relationships, not because "AI apps" were trending.
+3. **A path to depth:** I prefer projects where v1 is simple but v3 can get technically interesting.
 
 ## What comes next
 
