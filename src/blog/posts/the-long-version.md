@@ -9,7 +9,7 @@ tags:
 permalink: /blog/the-long-version/
 ---
 
-I want to be an immaculate problem solver. That is the whole thing, really.
+Candidly, I want to invent. To me, that is an act of rearranging the building blocks of the world into something even greater. I yearn to invent something that empowers us all to become the best versions of ourselves. I'm hoping that in the process of becoming my own best self, I can discover the building blocks that let others do the same.
 
 Right now that mostly looks like AI agents, because that is where my education and my projects have taken me. But I am not loyal to the domain. I am curious about problems, and I like building the system that makes one go away.
 
