@@ -10,7 +10,9 @@
 // `end` just before the closing board scrolls in; then the chip flies back down and lands as the closing
 // board, and the bar stays empty after it. The opening note leaves with its board; the closing notes
 // fade in once the board has landed.
-// Readers who ask for reduced motion get the end states, with no movement.
+// Readers who ask for reduced motion get no movement: the panels and the chip show their states, and
+// the `run` card switches in one step from `start` to `end` as its paragraph's top passes 55% of the
+// viewport (the same threshold as the doors), so the result is not given away early.
 // Settings are documented in src/_includes/motifs/scoreboard.njk.
 window.Motifs = window.Motifs || {};
 window.Motifs.scoreboard = function (ctx) {
@@ -123,7 +125,10 @@ window.Motifs.scoreboard = function (ctx) {
       notes(endNotes, !flying || st.home <= 0 || st.home >= 1);
       if (wide) {
         cards.forEach(function (card) {
-          paint(card, !card.spec.run ? 0 : still ? 1 : kit.through(card.para, 0.75, 0.25));
+          // Reduced motion: a run card switches in one step from `start` to `end` once its paragraph's
+          // top passes 55% of the viewport (the doors' threshold), and back above it.
+          paint(card, !card.spec.run ? 0 : still ? (card.para.getBoundingClientRect().top < window.innerHeight * 0.55 ? 1 : 0)
+            : kit.through(card.para, 0.75, 0.25));
         });
       }
       if (!chip) return;

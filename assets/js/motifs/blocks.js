@@ -15,7 +15,9 @@
 // outline (gold dashes), never built: in the closing panel (narrow: after the building has landed, over the
 // scroll that is left), in aside B, and in the miniature only with reduced motion (no return flight).
 // Positions live in blocks.njk; this file only moves pieces between them.
-// Readers who ask for reduced motion get the finished arrangements, with no movement.
+// Readers who ask for reduced motion get no movement: the panels and asides show their finished
+// arrangements, and the narrow miniature shows the stations until the `build` paragraph's top passes 55%
+// of the viewport (the doors' threshold), then switches in one step to the building.
 window.Motifs = window.Motifs || {};
 window.Motifs.blocks = function (ctx) {
   var art = ctx.article, inst = ctx.inst, c = ctx.config, kit = ctx.kit;
@@ -148,7 +150,9 @@ window.Motifs.blocks = function (ctx) {
       }
 
       if (!mini || wide) return;
-      if (still) return mini(2);
+      // Reduced motion: the stations, then in one step the building once the `build` paragraph's top passes
+      // 55% of the viewport (the doors' threshold), and back above it. No building before then.
+      if (still) return mini(!build || build.getBoundingClientRect().top < vh * 0.55 ? 2 : 1);
       // Miniature: lands as the ordered kitchen, holds until the `build` paragraph reaches mid-screen, and
       // is the building a little before the return flight starts. No next floor in the miniature.
       var mid = 1 + clamp(p);
