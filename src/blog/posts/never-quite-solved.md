@@ -6,7 +6,12 @@ date: 2026-12-17
 tags:
   - building
   - learning
-permalink: /blog/the-long-version/
+permalink: /blog/never-quite-solved/
+motif:
+  name: blocks
+  stations: [Grill, Fries, Shakes]
+  settle: I would rearrange them
+  build: He designed buildings
 ---
 
 I want to invent.

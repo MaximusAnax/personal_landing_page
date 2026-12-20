@@ -90,6 +90,16 @@ module.exports = function (eleventyConfig) {
       .sort((a, b) => b.date - a.date)
   );
 
+  // Every post should carry its own visual. A post without one must say so with `motif: false`,
+  // so a plain post is always a decision and never an oversight. See .claude/skills/new-post/SKILL.md.
+  eleventyConfig.addCollection("postsMissingMotif", (collection) => {
+    const missing = collection.getFilteredByGlob("src/blog/posts/*.md").filter((p) => p.data.motif === undefined);
+    missing.forEach((p) =>
+      console.warn(`[motif] ${p.inputPath} has no visual. Propose one to Abdoul, or set "motif: false" if he chose plain.`)
+    );
+    return missing;
+  });
+
   return {
     dir: {
       input: "src",

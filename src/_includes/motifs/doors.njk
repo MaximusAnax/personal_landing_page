@@ -1,0 +1,54 @@
+{#
+  Motif: doors. Three tries at the same door, and the answer each time. Drawn for "Let them say no",
+  which ends on walking through a door; reuse only for a story that has a door of its own.
+  Opening panel: three shut doors. Closing panel: the last door swings open as it scrolls into view.
+  With JavaScript (assets/js/motifs/doors.js), two modes:
+    - Wide screens (1160px and up): each door sits in the margin beside the paragraph that gives its
+      answer, shut and labelled First/Second/Third until the reader gets there; then it takes its answer
+      (stamped NO, faded, or the one door that opens, scroll-linked). The top-bar readout is hidden.
+    - Narrower: the opening drawing glides into the top bar as the reader scrolls past it, and stays there
+      as the readout: the doors and the latest answer, shown only once the reader reaches it.
+
+  Front matter:
+    motif:
+      name: doors
+      caption: Three applications to Google   # one line under the opening panel
+      endCaption: ...                         # optional: one line under the closing panel
+      items:                                  # exactly three, in order
+        - label: First
+          answer: "No"                        # quote yes/no so YAML keeps them as text; keep it short
+          after: it was no                    # words copied from the paragraph that gives this answer
+          kind: "no"                          # "no": a shut door with the answer on it
+        - { ..., kind: silent }               # silent: a faded door with nothing on it
+        - { ..., kind: "yes" }                # "yes": the door that opens
+  Every answer must come from the post itself.
+#}
+{%- set isEnd = (slot == "closing") %}
+{%- set xs = [120, 300, 480] %}
+<figure class="panel{% if isEnd %} panel--closing{% endif %}">
+  <svg class="doors" data-doors="{{ slot }}" viewBox="0 0 600 240" role="img" aria-label="{% if isEnd %}Three doors. {% for item in motif.items %}{{ item.label }}: {{ item.answer }}. {% endfor %}The last door is open.{% else %}Three shut doors: {% for item in motif.items %}{{ item.label }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}">
+    {%- for item in motif.items %}
+    {%- set x0 = xs[loop.index0] - 45 %}
+    {%- set k = 1 if (isEnd and item.kind == "yes") else 0 %}
+    {%- set xf = x0 + 90 - 56 * k %}
+    <g class="door door--{{ item.kind }}{% if isEnd %} is-on{% endif %}" data-x="{{ x0 }}" data-i="{{ loop.index0 }}">
+      {%- if item.kind == "yes" %}
+      <polygon class="door__light" points="{{ x0 }},170 {{ x0 + 90 }},170 {{ x0 + 126 }},200 {{ x0 - 36 }},200" opacity="{{ 0.3 * k }}" />
+      <rect class="door__glow" x="{{ x0 }}" y="30" width="90" height="140" opacity="{{ k }}" />
+      {%- endif %}
+      <polygon class="door__leaf" points="{{ x0 }},30 {{ xf }},{{ 30 + 14 * k }} {{ xf }},{{ 170 - 14 * k }} {{ x0 }},170" />
+      <circle class="door__knob" cx="{{ x0 + (xf - x0) * 0.88 }}" cy="104" r="3.5" />
+      <rect class="door__frame" x="{{ x0 }}" y="30" width="90" height="140" />
+      {%- if item.kind == "no" %}
+      <text class="door__stamp" x="{{ x0 + 45 }}" y="116">{{ item.answer }}</text>
+      {%- endif %}
+      <text class="door__label" x="{{ x0 + 45 }}" y="228">{{ item.answer if isEnd else item.label }}</text>
+    </g>
+    {%- endfor %}
+    <path class="doors__floor" d="M40 170H560" />
+  </svg>
+  {%- set note = motif.endCaption if isEnd else motif.caption %}
+  {%- if note %}
+  <figcaption class="mono"><span>{{ note }}</span></figcaption>
+  {%- endif %}
+</figure>

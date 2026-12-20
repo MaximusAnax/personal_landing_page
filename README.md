@@ -36,12 +36,18 @@ To add a project, append an entry to `projects.js`. The homepage renders it auto
 
 ## Writing a post
 
-Add a Markdown file to `src/blog/posts/`. Every post gets the same reading template. A post can opt into one motif, a visual taken from its own story that responds to reading progress, by adding a `motif:` block to its front matter:
+Add a Markdown file to `src/blog/posts/`. Every post gets the same reading template. Every post should also have one motif, a visual taken from its own story that responds to reading progress, set by a `motif:` block in its front matter:
 
 - `scoreboard`: two sides and a score that moves from a start to an end.
 - `maze`: a maze that solves itself as the reader scrolls.
+- `doors`: three tries at the same door, each answer revealed as the reader reaches it, and the last door opening.
+- `blocks`: an architect's plan of a kitchen (a grill with patties, fryer baskets, shake cups) that puts itself in order into stations, then restacks into a building: the grill becomes a beam with round windows, the baskets fluted columns, the cups the upper windows.
 
-Settings are documented at the top of each file in `src/_includes/motifs/`. The full process, including when a post should have no motif and how to add a new one, is in `.claude/skills/new-post/SKILL.md`.
+On wide screens (1160px and up) the motif's pieces sit in the margin beside the paragraphs they belong to; on phones and tablets the opening drawing glides into the top bar as the reader scrolls and stays there as a small readout.
+
+A post that is meant to be plain says `motif: false`. The build prints a warning for any post that has neither.
+
+Settings are documented at the top of each file in `src/_includes/motifs/`. The full process, including how to choose a motif and how to add a new one, is in `.claude/skills/new-post/SKILL.md`.
 
 ## Last.fm "On rotation"
 

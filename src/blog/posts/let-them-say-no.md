@@ -7,6 +7,13 @@ tags:
   - building
   - learning
 permalink: /blog/let-them-say-no/
+motif:
+  name: doors
+  caption: Three applications to Google
+  items:
+    - { label: First, answer: "No", after: it was no. No interview., kind: "no" }
+    - { label: Second, answer: No reply, after: I never heard back at all, kind: silent }
+    - { label: Third, answer: "Yes", after: The third answer was yes, kind: "yes" }
 ---
 
 I was about twelve when I watched a stranger go to work.

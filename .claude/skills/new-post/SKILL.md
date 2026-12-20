@@ -1,6 +1,6 @@
 ---
 name: new-post
-description: Publish or update a blog post on abdoulndiongue.com. Use when Abdoul shares a draft, says "publish this post", "add a blog post", "new post", or asks to change an existing post or its motif. Turns the draft into a Markdown post, decides whether the story earns a motif, reuses or proposes one, and previews the result before anything goes live.
+description: Publish or update a blog post on abdoulndiongue.com. Use when Abdoul shares a draft, says "publish this post", "add a blog post", "new post", or asks to change an existing post or its motif. Turns the draft into a Markdown post, finds the visual (motif) that makes each post its own, and previews the result before anything goes live.
 ---
 
 # New post
@@ -45,15 +45,22 @@ Other building blocks the stylesheet already supports, all optional:
 - Section breaks: a Markdown `---` renders as the star.
 - Standard Markdown headings, lists, links, block quotes, images and code blocks.
 
-### 3. Decide whether the story earns a motif
+### 3. Find the post's visual (every post, never skipped)
 
-Read the draft and answer three questions:
+Abdoul wants every post to have something unique to it worked in. The default is a motif. This step applies even when he says the post is final, asks for only the text to be added, or names a plain post as the template: the motif changes no wording, so raise it anyway.
 
-1. **What is the story's central object or arc?** A score, a countdown, a route, a ledger, a before and after, a build going from v0 to v3.
-2. **Does it have a real start and a real end** that reading progress can travel between? The scoreboard goes from 49-76 to 107-106. The maze goes from entrance to exit.
-3. **Are the facts in the text?** Every number or label the motif shows must be stated in the post.
+Read the draft and look for:
 
-If any answer is no, publish with no motif. The plain template is a finished design; most short notes should use it.
+1. **The story's central object or arc.** A score, a countdown, a route, a ledger, repeated attempts, a before and after, a build going from v0 to v3.
+2. **A real start and a real end** that reading progress can travel between. The scoreboard goes from 49-76 to 107-106. The maze goes from entrance to exit.
+3. **Facts in the text.** Every number or label the motif shows must be stated in the post.
+
+Then do one of two things, always before asking to publish:
+
+- **There is a fit:** go to step 4.
+- **Nothing fits well:** tell Abdoul so, give your best idea anyway, and ask whether he wants it or a plain post. Only he can choose plain. Record that choice as `motif: false` in the front matter.
+
+Never publish a post with no `motif` setting. The build prints a `[motif]` warning for one.
 
 ### 4. Reuse a motif, or propose one new one
 
@@ -63,22 +70,30 @@ Check the library first:
 |---|---|---|
 | `scoreboard` | two sides and a score that changes: a game, a race, a bet, me against a deadline | documented at the top of `src/_includes/motifs/scoreboard.njk` |
 | `maze` | finding a route: building from zero, a search, getting unstuck | documented at the top of `src/_includes/motifs/maze.njk` |
+| `doors` | three tries at the same door and the answer each time; drawn for "Let them say no", so reuse only for a story with a door of its own | documented at the top of `src/_includes/motifs/doors.njk` |
+| `blocks` | rearranging the same pieces into something new; drawn for "Never Quite Solved" (kitchen equipment drawn from above, a grill with patties, fryer baskets and shake cups, ordered into stations and then restacked into a building whose beam, columns and windows are those same pieces), so reuse only for a close match | documented at the top of `src/_includes/motifs/blocks.njk` |
 
-To use one, add a `motif:` block to the post's front matter. See the two existing posts for working examples.
+To use one, add a `motif:` block to the post's front matter. See the existing posts for working examples. Reuse only when it truly fits; the point is that each post feels like its own story. Build the motif from an image the post itself contains (the door in "Let them say no", the kitchen stations and the architect father in "Never Quite Solved"), not from a generic chart of its facts.
 
-If nothing fits and the story passed step 3, **propose** one new motif to Abdoul in a short message before building it: what it shows at the start, what it shows at the end, what moves as the reader scrolls, and which sentences in the post supply the facts. Build it only after he says yes. Taste is his call.
+If no existing motif fits, **propose** one new motif to Abdoul in a short message before building it: what it shows at the start, what it shows at the end, what moves as the reader scrolls, and which sentences in the post supply the facts. Build it only after he says yes. Taste is his call.
 
 ### 5. Building a new motif
 
 A motif is two files with the same name:
 
 - `src/_includes/motifs/<name>.njk`: the markup. The post layout includes it twice with `slot` set to `"panel"` (under the title) and `"closing"` (after the prose). Render nothing for a slot you don't use. Start the file with a comment that documents the front matter settings.
-- `assets/js/motifs/<name>.js`: registers `window.Motifs.<name> = function (ctx) { return { update(p), resize(), redraw() }; }`. `ctx` is `{ article, config, inst, root }`; `p` is reading progress from 0 to 1; `inst` is the small readout in the top bar. `assets/js/reader.js` is the host and has the contract in its header comment.
+- `assets/js/motifs/<name>.js`: registers `window.Motifs.<name> = function (ctx) { return { update(p), resize(), redraw() }; }`. `ctx` is `{ article, config, inst, root, kit }`; `p` is reading progress from 0 to 1; `inst` is the small readout in the top bar. `assets/js/reader.js` is the host and has the contract in its header comment.
+
+Readers miss a readout tucked in the corner of the bar, so a motif works in two modes, using `ctx.kit`:
+
+- **Wide screens (1160px and up), pieces in the margin.** Break the visual into pieces and put each one in the page margin beside the paragraph it belongs to, changing as the reader scrolls past that paragraph. `kit.aside(paragraph, node, index, widthPx)` places a piece (even indexes on the right, odd on the left, so neighbours never collide) and hides the top-bar readout. Find paragraphs by their text before adding any aside: SVG text inside an aside joins the paragraph's text. Asides sit on the page background, so recolor them with the page tokens (`--ink`, `--accent`, `--paper`), not the panel ones.
+- **Narrower (phones, tablets), the glide.** `kit.glide(panelSvg, miniEl)` returns a function to call from `update()`: as the reader scrolls past the opening panel, its drawing shrinks and glides into the top-bar slot of `miniEl` and stays there as the readout. It is scroll-linked and reverses on the way back.
+- `kit.wide()` and `kit.still()` (reduced motion) tell the motif which mode it is in. Asides and the glide are extras; the panels must still be complete without JavaScript. `doors` and `blocks` are working examples.
 
 Constraints, all of them hard:
 
 - One motif per post.
-- Nothing moves inside the reading column. Motion lives in the panel and the top-bar readout, and only in response to scrolling.
+- Nothing moves inside the reading column. Motion lives in the panels, the margin pieces and the top-bar readout, and only in response to scrolling.
 - Colors come from the tokens in `reader.css` (`--panel`, `--panel-ink`, `--panel-accent`, `--accent`). The post must look right in light and dark.
 - The panel is complete without JavaScript and at 0% progress.
 - No dependencies, no network requests, no invented data. If the motif interpolates between two real values, say so in a comment in its JS file.
@@ -86,11 +101,15 @@ Constraints, all of them hard:
 
 ### 6. Preview before it goes live
 
+Confirm the build prints no `[motif]` warning.
+
 Run the dev server (`npm run dev`, or the `site` entry in `.claude/launch.json`) and look at the post at phone width and desktop width, in light and dark. Check:
 
 - the title, dek and first paragraph are on screen without scrolling past the panel on a phone;
 - beats don't stack up or overflow;
 - the top-bar readout is right at the top, the middle and the bottom of the post;
+- at desktop width (1160px and up): each margin piece sits beside its paragraph without touching the text or another piece, changes as that paragraph scrolls past, and the top-bar readout is hidden;
+- at phone and tablet width: the opening drawing glides into the top bar as you scroll past the panel, lands as the readout, glides back when you scroll up, and nothing scrolls sideways;
 - the writing index (`/blog/`) and the home page writing section show the new post;
 - the "Keep reading" link at the end goes to the next post.
 
@@ -98,4 +117,4 @@ Then show Abdoul the preview and wait for his go-ahead. Do not commit or push wi
 
 ## Updating an existing post
 
-Edit the Markdown file. If the story's facts change, update the motif settings to match. If the motif no longer fits, remove the `motif:` block; the post falls back to the plain template.
+Edit the Markdown file. If the story's facts change, update the motif settings to match. If the motif no longer fits, propose a replacement, or set `motif: false` if Abdoul chooses plain.

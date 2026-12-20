@@ -84,6 +84,67 @@ figure{margin:0}
 .maze canvas{display:block;width:100%}
 .maze button{font:inherit;color:var(--panel);background:var(--panel-ink);border:0;border-radius:0;padding:4px 9px;cursor:pointer}
 .maze button:hover{background:var(--panel-accent)}
+.doors{--d:var(--panel-ink);--da:var(--panel-accent);--dp:var(--panel);display:block;width:100%;height:auto}
+.door__frame,.doors__floor{fill:none;stroke:var(--d);stroke-width:2.5}
+.door__leaf{fill:var(--dp);stroke:var(--d);stroke-width:2.5}
+.door__knob{fill:var(--d)}
+.door__glow,.door__light{fill:var(--da)}
+.door__stamp{display:none;fill:var(--dp);font-family:var(--f-display);font-size:46px;letter-spacing:.03em;text-transform:uppercase;text-anchor:middle}
+.door__label{fill:var(--d);font-family:var(--f-mono);font-size:13px;letter-spacing:.08em;text-transform:uppercase;text-anchor:middle}
+.door--no.is-on .door__leaf{fill:var(--d)}
+.door--no.is-on .door__knob{fill:var(--dp)}
+.door--no.is-on .door__stamp{display:block}
+.door--silent.is-on :is(.door__leaf,.door__frame){stroke-dasharray:6 6;opacity:.5}
+.door--silent.is-on .door__knob{opacity:.5}
+.door--yes.is-on :is(.door__frame,.door__leaf){stroke:var(--da)}
+.door--yes.is-on .door__knob,.door--yes.is-on .door__label{fill:var(--da)}
+@media (max-width:520px){.door__label{font-size:20px}}
+.bar .inst .doors{--d:var(--ink);--da:var(--accent);--dp:var(--paper);width:62px;height:24px;flex:none}
+.bar .inst .doors :is(.door__frame,.door__leaf,.doors__floor){stroke-width:7;stroke-linecap:butt}
+.bar .inst .doors .door--silent.is-on :is(.door__leaf,.door__frame){stroke-dasharray:16 12}
+.bar .inst .doors text,.bar .inst .doors .door__knob,.bar .inst .doors .door__light{display:none}
+@media (max-width:520px){.bar .inst .doors+span{display:none}}
+.blocks{--b:var(--panel-ink);--ba:var(--panel-accent);--bp:var(--panel);display:block;width:100%;height:auto}
+.blocks rect{stroke-width:2.5}
+.blocks .blocks__a{fill:var(--ba);stroke:var(--ba)}
+.blocks .blocks__b{fill:var(--bp);stroke:var(--b)}
+.blocks__patty{fill:var(--bp)}
+.blocks__sear,.blocks__mull{fill:none;stroke:var(--ba);stroke-width:1.8;stroke-linecap:round}
+.blocks__mesh{fill:none;stroke:var(--b);stroke-width:1.1}
+.blocks__handle{fill:none;stroke:var(--b);stroke-width:3}
+.blocks .blocks__grip,.blocks .blocks__cap{fill:var(--b);stroke:none}
+.blocks .blocks__lid{fill:var(--bp);stroke:var(--bp);stroke-width:2}
+.blocks__ring{fill:none;stroke:var(--bp);stroke-width:1.5}
+.blocks__straw{fill:none;stroke:var(--ba);stroke-width:3.2;stroke-linecap:round}
+.blocks__dot{fill:var(--bp)}
+.blocks__cross{fill:none;stroke:var(--b);stroke-width:1.6}
+.blocks .blocks__c{fill:var(--b);stroke:var(--b)}
+.blocks__ground{fill:none;stroke:var(--b);stroke-width:2.5}
+.blocks__grid{fill:none;stroke:var(--b);stroke-width:1;opacity:.09}
+.blocks__slot{fill:none;stroke:var(--ba);stroke-width:2;stroke-dasharray:6 5}
+.blocks__names{fill:var(--b);font-family:var(--f-mono);font-size:13px;letter-spacing:.08em;text-transform:uppercase;text-anchor:middle}
+@media (max-width:520px){.blocks__names{font-size:20px}}
+.bar .inst .blocks{--b:var(--ink);--ba:var(--accent);--bp:var(--paper);width:76px;height:30px;stroke-linecap:butt}
+.bar .inst .blocks rect{stroke-width:5}
+.bar .inst .blocks__names,.bar .inst .blocks__grid,.bar .inst .blocks__d{display:none}
+.bar .inst .blocks .blocks__slot{stroke-width:5;stroke-dasharray:10 8}
+
+/* motif pieces in the margin (wide screens) and the opening drawing gliding into the bar (narrow); both added by reader.js */
+.aside{display:none;user-select:none;-webkit-user-select:none}
+.has-aside{position:relative}
+.aside .doors{--d:var(--ink);--da:var(--accent);--dp:var(--paper)}
+.aside .blocks{--b:var(--ink);--ba:var(--accent);--bp:var(--paper)}
+.aside .blocks__grid,.aside .blocks__names,.aside .blocks__fine{display:none}
+@media (min-width:1160px){
+  .aside{display:block;position:absolute;top:.3em;width:min(var(--aw),calc((100vw - 100%) / 2 - 72px))}
+  .aside--r{left:calc(100% + 48px)}
+  .aside--l{right:calc(100% + 48px)}
+  html.has-asides .inst{display:none}
+}
+.flyer{position:fixed;z-index:12;background:var(--panel);pointer-events:none;overflow:hidden}
+.flyer svg{display:block}
+@keyframes inst-pulse{50%{transform:scale(1.18)}}
+@media (prefers-reduced-motion:no-preference){.inst.is-pulse{animation:inst-pulse .6s ease-in-out}}
 
 /* end */
 .end{max-width:34em;margin:clamp(40px,7vw,72px) auto 0;border-top:1px solid var(--ink)}
