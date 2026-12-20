@@ -2,7 +2,7 @@ module.exports = {
   roles: [
     {
       when: "Summer 2027",
-      role: "Incoming Intern",
+      role: "Incoming",
       org: "Google · Austin",
       text: "Building AI tools.",
     },

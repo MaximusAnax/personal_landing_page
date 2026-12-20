@@ -8,10 +8,10 @@
       fluted columns (the cross wires and handle fade, the long wires stay as flutes, a capital and base appear).
     - Shakes (four 40x40 cream squares): cups seen from above, lid, inner ring and straw; in the building
       the lid becomes a rounded-square upper window with a cross.
-  Never quite solved: the top of the building has one open space (a gold dashed outline), and the last
-  cup (the row marked loose) heads for it but never seats. When the rest of the building is done it hovers
-  above the space, tilted; over the remaining scroll to the bottom of the page it creeps closer, ending
-  just above it and still tilted. It never lands. No piece is added, removed or resized.
+  Never quite solved: above the finished building the next storey is drawn as planned, not built: a gold
+  dashed outline the width of the window row, with faint dashed outlines of its windows, in the style of an
+  architect's "to be built" lines. It fades in last, once the building is complete. No piece is added,
+  removed or resized.
   Fine detail (class blocks__fine: mesh, sear marks, straws, crosses) is hidden in the margin asides; all
   detail (class blocks__d) is hidden in the top-bar miniature, which keeps the plain shapes.
 
@@ -34,34 +34,32 @@
       settle: I would rearrange them       # words from the paragraph where the kitchen is ordered (wide screens)
       build: He designed buildings         # words from the paragraph where the stations become the building
 
-  Each piece below is: station, width, height, then centers: disarray x y angle, kitchen x y, building x y
-  angle. The loose piece adds two numbers: its "almost in" y and angle, where the creep ends (its building
-  x y angle are where it first hovers). The open space is the 40x40 square centered at (320, 70).
-  Without JavaScript the closing panel shows the loose piece in its "almost in" pose.
+  Each piece below is: station, width, height, then centers: disarray x y angle, kitchen x y, building x y.
+  The planned storey sits on the window row: x 240 to 400, y 50 to 90.
 #}
 {%- set blocks = [
-  ["a", 80, 40,   98,  98, -18,  100, 120,  200, 150,  0],
-  ["a", 80, 40,  206, 150,  26,  180, 120,  280, 150,  0],
-  ["a", 80, 40,  112, 166,   9,  100, 160,  360, 150,  0],
-  ["a", 80, 40,  262,  88, -32,  180, 160,  440, 150,  0],
-  ["b", 40, 80,  300, 150,  40,  300, 140,  200, 210,  0],
-  ["b", 40, 80,  362,  98, -16,  340, 140,  280, 210,  0],
-  ["b", 40, 80,  470, 152,  66,  380, 140,  360, 210,  0],
-  ["b", 40, 80,  392, 160,  18,  420, 140,  440, 210,  0],
-  ["c", 40, 40,  452,  84,  24,  520, 120,  280, 110,  0],
-  ["c", 40, 40,  578, 116, -14,  560, 120,  320, 110,  0],
-  ["c", 40, 40,  540, 172,  38,  520, 160,  360, 110,  0],
-  ["c", 40, 40,  172,  72,  14,  560, 160,  320,  54, 14,  65, 6]
+  ["a", 80, 40,   98,  98, -18,  100, 120,  200, 150],
+  ["a", 80, 40,  206, 150,  26,  180, 120,  280, 150],
+  ["a", 80, 40,  112, 166,   9,  100, 160,  360, 150],
+  ["a", 80, 40,  262,  88, -32,  180, 160,  440, 150],
+  ["b", 40, 80,  300, 150,  40,  300, 140,  200, 210],
+  ["b", 40, 80,  362,  98, -16,  340, 140,  280, 210],
+  ["b", 40, 80,  470, 152,  66,  380, 140,  360, 210],
+  ["b", 40, 80,  392, 160,  18,  420, 140,  440, 210],
+  ["c", 40, 40,  452,  84,  24,  520, 120,  260, 110],
+  ["c", 40, 40,  578, 116, -14,  560, 120,  300, 110],
+  ["c", 40, 40,  540, 172,  38,  520, 160,  340, 110],
+  ["c", 40, 40,  172,  72,  14,  560, 160,  380, 110]
 ] %}
 {%- set isEnd = (slot == "closing") %}
 {%- set names = motif.stations %}
 <figure class="panel{% if isEnd %} panel--closing{% endif %}">
-  <svg class="blocks" data-blocks="{{ slot }}" viewBox="30 28 580 236" role="img" aria-label="{% if isEnd %}The blocks from the {{ names | join(', ') }} stations, stacked into a building; the last piece rests just above the one open space at the top, not quite in{% else %}Blocks scattered around three kitchen stations: {{ names | join(', ') }}{% endif %}">
-    <path class="blocks__grid" d="{% for i in range(0, 29) %}M{{ 40 + i * 20 }} 28V264{% endfor %}{% for i in range(0, 12) %}M30 {{ 40 + i * 20 }}H610{% endfor %}" />
+  <svg class="blocks" data-blocks="{{ slot }}" viewBox="30 36 580 228" role="img" aria-label="{% if isEnd %}The blocks from the {{ names | join(', ') }} stations, stacked into a building; a further floor is outlined above it, planned but not yet built{% else %}Blocks scattered around three kitchen stations: {{ names | join(', ') }}{% endif %}">
+    <path class="blocks__grid" d="{% for i in range(0, 29) %}M{{ 40 + i * 20 }} 36V264{% endfor %}{% for i in range(0, 12) %}M30 {{ 40 + i * 20 }}H610{% endfor %}" />
     <path class="blocks__ground" d="M120 252H520"{% if not isEnd %} opacity="0"{% endif %} />
     {%- set k = 1 if isEnd else 0 %}
     {%- for b in blocks %}
-    <g class="blocks__p" data-at="{{ b.slice(3) | join(' ') }}" transform="{% if isEnd and b[11] %}translate({{ b[8] }} {{ b[11] }}) rotate({{ b[12] }}){% elif isEnd %}translate({{ b[8] }} {{ b[9] }}){% else %}translate({{ b[3] }} {{ b[4] }}) rotate({{ b[5] }}){% endif %}">
+    <g class="blocks__p" data-at="{{ b.slice(3) | join(' ') }}" transform="{% if isEnd %}translate({{ b[8] }} {{ b[9] }}){% else %}translate({{ b[3] }} {{ b[4] }}) rotate({{ b[5] }}){% endif %}">
       <rect class="blocks__{{ b[0] }}" x="{{ 2 - b[1] / 2 }}" y="{{ 2 - b[2] / 2 }}" width="{{ b[1] - 4 }}" height="{{ b[2] - 4 }}" />
       {%- if b[0] == "a" %}
       <circle class="blocks__d blocks__patty" cx="-18" cy="0" r="{{ 11 - 2 * k }}" /><circle class="blocks__d blocks__patty" cx="18" cy="0" r="{{ 11 - 2 * k }}" />
@@ -79,8 +77,10 @@
       {%- endif %}
     </g>
     {%- endfor %}
-    {#- drawn over the pieces, so the open space still shows around the loose piece #}
-    <rect class="blocks__slot" x="300" y="50" width="40" height="40"{% if not isEnd %} opacity="0"{% endif %} />
+    <g class="blocks__plan"{% if not isEnd %} opacity="0"{% endif %}>{# the next storey: planned, not built #}
+      <rect class="blocks__plan-f" x="242" y="52" width="156" height="36" />
+      {%- for x in [260, 300, 340, 380] %}<rect class="blocks__plan-w blocks__fine" x="{{ x - 11 }}" y="59" width="22" height="22" rx="3" />{% endfor %}
+    </g>
     <g class="blocks__names"{% if isEnd %} opacity="0"{% endif %}><text x="140" y="222">{{ names[0] }}</text><text x="360" y="222">{{ names[1] }}</text><text x="540" y="222">{{ names[2] }}</text></g>
   </svg>
   {%- set note = motif.endCaption if isEnd else motif.caption %}

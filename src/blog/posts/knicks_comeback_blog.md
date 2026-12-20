@@ -21,10 +21,12 @@ motif:
   b: { abbr: SAS, name: San Antonio, from: 76, to: 106 }
   startNotes:
     - "Knicks to win: 6%"
-    - The clock in the top bar runs as you read
   endNotes:
     - "Second half: 58-30"
     - Brunson 36 · Anunoby 33
+  asides:
+    - { after: "Game 4 of the NBA Finals.", note: "Knicks to win: 6%" }
+    - { after: "Ten minutes later, Jalen Brunson", run: true }
 ---
 
 The scoreboard read 49-76 at halftime.

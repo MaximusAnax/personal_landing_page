@@ -10,10 +10,8 @@
 // Narrower: the ordered kitchen glides into the top bar (ctx.kit.glide) and stays as the miniature, which
 // holds until the `build` paragraph reaches mid-screen and is the building by the time the closing panel
 // comes into view; the closing panel restacks itself (1 to 2) as it scrolls in.
-// Never quite solved: the loose cup (the table row with an "almost in" pose) moves last and never seats.
-// When the building is done it hovers above the open space, tilted; over the scroll left to the bottom of
-// the page it creeps closer (both modes, closing panel only), ending just above it. Aside B and the
-// miniature end in the "almost in" pose without the creep.
+// Never quite solved: once the building is complete, the next storey fades in above it as a planned
+// outline (gold dashes), never built. It appears wherever the building does: closing panel, aside B, miniature.
 // Positions live in blocks.njk; this file only moves pieces between them.
 // Readers who ask for reduced motion get the finished arrangements, with no movement.
 window.Motifs = window.Motifs || {};
@@ -24,14 +22,13 @@ window.Motifs.blocks = function (ctx) {
   function mix(a, b, t) { return a + (b - a) * t; }
 
   function stage(svg) {
-    var ground = svg.querySelector(".blocks__ground"), slot = svg.querySelector(".blocks__slot"), names = svg.querySelector(".blocks__names"), last = -1;
+    var ground = svg.querySelector(".blocks__ground"), plan = svg.querySelector(".blocks__plan"), names = svg.querySelector(".blocks__names"), last = -1;
     function all(el, sel) { return Array.prototype.slice.call(el.querySelectorAll(sel)); }
     var pieces = all(svg, "[data-at]").map(function (el) {
       return { el: el, at: el.getAttribute("data-at").split(" ").map(Number), kit: all(el, ".blocks__kit"), arch: all(el, ".blocks__arch"),
         patties: all(el, ".blocks__patty"), lid: el.querySelector(".blocks__lid"), k: -1 };
     });
-    // Build from the ground up: the lower a piece ends, the sooner it leaves. The loose piece (the one with
-    // an "almost in" pose, at[8] and at[9]) ends highest, so it is always the last to move.
+    // Build from the ground up: the lower a piece ends, the sooner it leaves.
     var order = pieces.slice().sort(function (a, b) { return b.at[6] - a.at[6] || a.at[5] - b.at[5]; });
     pieces.forEach(function (r, i) { r.kitchenTurn = i; r.buildTurn = order.indexOf(r); });
 
@@ -51,12 +48,10 @@ window.Motifs.blocks = function (ctx) {
         r.lid.setAttribute("fill-opacity", 0.12 + 0.88 * k);
       }
     }
-    // t: arrangement, 0 to 2. c: how far the loose piece has crept from its hover pose toward its
-    // "almost in" pose, 0 to 1. It never reaches the open space itself.
-    return function (t, c) {
-      c = c || 0;
-      if (t + "/" + c === last) return;
-      last = t + "/" + c;
+    // t: arrangement, 0 to 2.
+    return function (t) {
+      if (t === last) return;
+      last = t;
       pieces.forEach(function (r) {
         var a = r.at, k;
         if (t <= 1) {
@@ -65,14 +60,13 @@ window.Motifs.blocks = function (ctx) {
           look(r, 0);
         } else {
           k = local(t - 1, r.buildTurn);
-          var y = a.length > 8 ? mix(a[6], a[8], c) : a[6], turn = a.length > 8 ? mix(a[7], a[9], c) : a[7];
-          r.el.setAttribute("transform", "translate(" + mix(a[3], a[5], k) + " " + mix(a[4], y, k) + ") rotate(" + turn * k + ")");
+          r.el.setAttribute("transform", "translate(" + mix(a[3], a[5], k) + " " + mix(a[4], a[6], k) + ")");
           look(r, k);
         }
       });
       names.setAttribute("opacity", t <= 1 ? mix(0.45, 1, t) : clamp(1 - (t - 1) * 4));
       ground.setAttribute("opacity", clamp((t - 1) * 4));
-      slot.setAttribute("opacity", clamp((t - 1.75) * 4));     // the open space shows last
+      plan.setAttribute("opacity", clamp((t - 1.75) * 4));     // the planned storey shows last
     };
   }
 
@@ -131,23 +125,22 @@ window.Motifs.blocks = function (ctx) {
       if (wide) {
         asides.forEach(function (a) {
           var top = a.el.getBoundingClientRect().top;
-          a.set(a.base + (still ? 1 : clamp((vh * a.from - top) / (vh * (a.from - a.to)))), 1);   // ends almost in
+          a.set(a.base + (still ? 1 : clamp((vh * a.from - top) / (vh * (a.from - a.to)))));
         });
       }
 
       // Closing: wide screens already saw the move beside the text, so show the building. Narrower: it
       // starts when most of the panel is in view, and always finishes before the page runs out.
-      // Both modes: once the building is done, the loose piece creeps over the scroll that is left.
       var r = endSvg.getBoundingClientRect();
-      var below = document.documentElement.scrollHeight - (r.bottom + y);
-      var from = r.height * 0.6, to = r.height + Math.min(vh * 0.3, below * 0.8);
-      var done = r.top + y - vh + to, bottom = document.documentElement.scrollHeight - vh;
-      var creep = still ? 1 : clamp((y - done) / Math.max(1, bottom - done));
-      if (wide || still) end(2, creep);
-      else end(1 + clamp((vh - r.top - from) / (to - from)), creep);
+      if (wide || still) end(2);
+      else {
+        var below = document.documentElement.scrollHeight - (r.bottom + y);
+        var from = r.height * 0.6, to = r.height + Math.min(vh * 0.3, below * 0.8);
+        end(1 + clamp((vh - r.top - from) / (to - from)));
+      }
 
       if (!mini || wide) return;
-      if (still) return mini(2, 1);
+      if (still) return mini(2);
       // Miniature: lands as the ordered kitchen, holds until the `build` paragraph reaches mid-screen, and
       // is the building by the time the closing panel comes into view.
       var mid = 1 + clamp(p);
@@ -156,7 +149,7 @@ window.Motifs.blocks = function (ctx) {
         var stop = Math.max(s + 1, r.top + y - vh);
         mid = 1 + clamp((y - s) / (stop - s));
       }
-      mini(mid, 1);
+      mini(mid);
     },
   };
 };

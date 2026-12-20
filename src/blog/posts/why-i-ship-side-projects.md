@@ -10,6 +10,10 @@ permalink: /blog/why-i-ship-side-projects/
 motif:
   name: maze
   caption: A fresh depth-first maze, like the first thing I shipped. It solves as you read.
+  asides:
+    - { after: "When I shipped my first maze game", size: 4 }
+    - { after: "A path to depth", size: 7 }
+    - { after: "This blog will be a place", size: 10 }
 ---
 
 Side projects are not distractions from school or work. For me, they are the fastest way to learn what I actually care about building.

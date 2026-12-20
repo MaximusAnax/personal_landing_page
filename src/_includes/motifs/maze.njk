@@ -1,11 +1,20 @@
 {#
   Motif: maze. For a story about finding a route: building from zero, getting unstuck, a search.
   A fresh depth-first maze is generated on load and its solution draws in as the reader scrolls.
+  With JavaScript (assets/js/motifs/maze.js), two modes:
+    - Wide screens (1160px and up): small mazes sit in the margin beside the paragraphs (or list items)
+      named in `asides`, each a fresh maze of its own size that solves itself as its paragraph scrolls
+      past. The top-bar readout is hidden.
+    - Narrower: the main maze glides into the top bar and lands on a miniature of the same maze, which
+      keeps solving with the reading. "New maze" regenerates both.
 
   Front matter:
     motif:
       name: maze
       caption: One line under the maze.
+      asides:                                        # margin mazes on wide screens, in reading order
+        - { after: "When I shipped my first maze game", size: 4 }   # words from the paragraph; cells per side
+        - { after: "A path to depth", size: 7 }                     # a list item works too
   No closing panel.
 #}
 {%- if slot == "panel" %}

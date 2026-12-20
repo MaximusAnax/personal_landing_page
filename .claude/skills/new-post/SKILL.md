@@ -68,10 +68,10 @@ Check the library first:
 
 | Motif | Fits a story about | Settings |
 |---|---|---|
-| `scoreboard` | two sides and a score that changes: a game, a race, a bet, me against a deadline | documented at the top of `src/_includes/motifs/scoreboard.njk` |
-| `maze` | finding a route: building from zero, a search, getting unstuck | documented at the top of `src/_includes/motifs/maze.njk` |
+| `scoreboard` | two sides and a score that changes: a game, a race, a bet, me against a deadline; margin cards show the score at chosen paragraphs, one can play the game out | documented at the top of `src/_includes/motifs/scoreboard.njk` |
+| `maze` | finding a route: building from zero, a search, getting unstuck; margin mazes of chosen sizes solve beside chosen paragraphs (or list items) | documented at the top of `src/_includes/motifs/maze.njk` |
 | `doors` | three tries at the same door and the answer each time; drawn for "Let them say no", so reuse only for a story with a door of its own | documented at the top of `src/_includes/motifs/doors.njk` |
-| `blocks` | rearranging the same pieces into something new; drawn for "Never Quite Solved" (kitchen equipment drawn from above, a grill with patties, fryer baskets and shake cups, ordered into stations and then restacked into a building whose beam, columns and windows are those same pieces), so reuse only for a close match | documented at the top of `src/_includes/motifs/blocks.njk` |
+| `blocks` | rearranging the same pieces into something new; drawn for "Never Quite Solved" (kitchen equipment drawn from above, a grill with patties, fryer baskets and shake cups, ordered into stations and then restacked into a building whose beam, columns and windows are those same pieces, with the next floor outlined above it, planned but not built), so reuse only for a close match | documented at the top of `src/_includes/motifs/blocks.njk` |
 
 To use one, add a `motif:` block to the post's front matter. See the existing posts for working examples. Reuse only when it truly fits; the point is that each post feels like its own story. Build the motif from an image the post itself contains (the door in "Let them say no", the kitchen stations and the architect father in "Never Quite Solved"), not from a generic chart of its facts.
 
@@ -87,8 +87,8 @@ A motif is two files with the same name:
 Readers miss a readout tucked in the corner of the bar, so a motif works in two modes, using `ctx.kit`:
 
 - **Wide screens (1160px and up), pieces in the margin.** Break the visual into pieces and put each one in the page margin beside the paragraph it belongs to, changing as the reader scrolls past that paragraph. `kit.aside(paragraph, node, index, widthPx)` places a piece (even indexes on the right, odd on the left, so neighbours never collide) and hides the top-bar readout. Find paragraphs by their text before adding any aside: SVG text inside an aside joins the paragraph's text. Asides sit on the page background, so recolor them with the page tokens (`--ink`, `--accent`, `--paper`), not the panel ones.
-- **Narrower (phones, tablets), the glide.** `kit.glide(panelSvg, miniEl)` returns a function to call from `update()`: as the reader scrolls past the opening panel, its drawing shrinks and glides into the top-bar slot of `miniEl` and stays there as the readout. It is scroll-linked and reverses on the way back.
-- `kit.wide()` and `kit.still()` (reduced motion) tell the motif which mode it is in. Asides and the glide are extras; the panels must still be complete without JavaScript. `doors` and `blocks` are working examples.
+- **Narrower (phones, tablets), the glide.** `kit.glide(source, miniEl, setup)` returns a function to call from `update()`: as the reader scrolls past the opening panel, its drawing (an SVG, an HTML block or a canvas) shrinks and glides into the top-bar slot of `miniEl` and stays there as the readout. It is scroll-linked and reverses on the way back. Use `setup(clone)` to fill or adjust the flying copy (a canvas has to be drawn into; see `maze`). `kit.through(el, from, to)` gives a 0-to-1 progress for a piece as its paragraph scrolls through, and still reaches 1 at the bottom of a short page.
+- `kit.wide()` and `kit.still()` (reduced motion) tell the motif which mode it is in. Asides and the glide are extras; the panels must still be complete without JavaScript. All four motifs are working examples: `doors` and `blocks` (SVG), `scoreboard` (HTML), `maze` (canvas).
 
 Constraints, all of them hard:
 

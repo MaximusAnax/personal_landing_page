@@ -13,11 +13,17 @@
 //                hidden below 1160px). Even indexes go right, odd go left, so neighbours never collide.
 //                Find paragraphs by their text BEFORE adding asides: SVG text inside an aside adds to
 //                the paragraph's textContent.
-//   kit.glide(panelSvg, miniEl, setup)  below 1160px, the opening panel's drawing shrinks and glides into the
-//                top-bar slot of `miniEl` as the reader scrolls past it. Returns a function to call from
-//                the motif's update(). Scroll-linked, reverses on the way back, off for reduced motion.
+//   kit.glide(source, miniEl, setup)  below 1160px, the opening panel's drawing (`source`: an SVG, an HTML
+//                block or a canvas) shrinks and glides into the top-bar slot of `miniEl` as the reader
+//                scrolls past it. The flyer is a copy at the source's own size, moved and scaled with a
+//                CSS transform (uniform scale, landing centred on the target). Returns a function to call
+//                from the motif's update(). Scroll-linked, reverses on the way back, off for reduced motion.
 //                Optional `setup(clone)` is called once with the flying copy, to put it in the state it
-//                should fly in (blocks flies the ordered kitchen).
+//                should fly in (blocks flies the ordered kitchen) or to fill it (cloneNode does not copy a
+//                canvas's pixels, so maze keeps the clone and draws into it).
+//   kit.through(el, from, to)  0 to 1 as el's top rises from `from` to `to` (fractions of the viewport),
+//                pulled in near the end of a short page so it always reaches 1.
+//   kit.progressAt(y)  the reading progress at scroll position y (to start a readout where the glide lands).
 // Asides and the flyer are extras: without JavaScript the panels render as they always did.
 (function () {
   var root = document.documentElement;
@@ -68,14 +74,15 @@
       root.classList.add("has-asides");
       return s;
     },
-    glide: function (panelSvg, miniEl, setup) {
+    glide: function (source, miniEl, setup) {
       var flyer = document.createElement("div");
       flyer.className = "flyer";
       flyer.setAttribute("aria-hidden", "true");
       flyer.hidden = true;
-      var copy = panelSvg.cloneNode(true);
+      var copy = source.cloneNode(true);
       copy.removeAttribute("role");
       copy.removeAttribute("aria-label");
+      copy.removeAttribute("id");
       copy.style.width = copy.style.height = "100%";
       flyer.appendChild(copy);
       document.body.appendChild(flyer);
@@ -83,29 +90,47 @@
 
       function show(panel, mini, miniOpacity) {
         flyer.hidden = true;
-        panelSvg.style.visibility = panel ? "" : "hidden";
+        source.style.visibility = panel ? "" : "hidden";
         miniEl.style.visibility = mini ? "" : "hidden";
         miniEl.style.opacity = miniOpacity == null ? "" : miniOpacity;
       }
       return function () {
         if (kit.wide()) return show(true, true);
         if (kit.still()) return show(true, true);
-        var r = panelSvg.getBoundingClientRect();
+        var r = source.getBoundingClientRect();
         var barB = bar ? bar.getBoundingClientRect().bottom : 0;
         var g = clamp((barB + 12 - r.top) / Math.max(1, r.height));
         if (g <= 0) return show(true, false);
         if (g >= 1) return show(true, true);
+        // The flyer keeps the source's own size and shrinks uniformly onto the centre of the target.
         var m = miniEl.getBoundingClientRect(), e = ease(g), fade = clamp((g - 0.7) / 0.3);
-        panelSvg.style.visibility = "hidden";
+        var s1 = Math.min(m.width / Math.max(1, r.width), m.height / Math.max(1, r.height));
+        var tx = m.left + (m.width - r.width * s1) / 2, ty = m.top + (m.height - r.height * s1) / 2;
+        source.style.visibility = "hidden";
         miniEl.style.visibility = fade > 0 ? "" : "hidden";
         miniEl.style.opacity = fade;
         flyer.hidden = false;
-        flyer.style.left = mix(r.left, m.left, e) + "px";
-        flyer.style.top = mix(r.top, m.top, e) + "px";
-        flyer.style.width = mix(r.width, m.width, e) + "px";
-        flyer.style.height = mix(r.height, m.height, e) + "px";
+        flyer.style.width = r.width + "px";
+        flyer.style.height = r.height + "px";
+        flyer.style.transform = "translate(" + mix(r.left, tx, e) + "px," + mix(r.top, ty, e) + "px) scale(" + mix(1, s1, e) + ")";
         flyer.style.opacity = 1 - fade;
       };
+    },
+    // 0 to 1 as el's top rises from `from` to `to` (fractions of the viewport height). Near the end of a
+    // short page the range is pulled in so it still reaches 1 at the bottom.
+    through: function (el, from, to) {
+      var vh = window.innerHeight, y = window.scrollY, top = el.getBoundingClientRect().top + y;
+      var y0 = top - vh * from, y1 = Math.min(top - vh * to, document.documentElement.scrollHeight - vh);
+      if (y1 <= y0) y0 = y1 - vh * (from - to) * 0.5;
+      return clamp((y - y0) / Math.max(1, y1 - y0));
+    },
+    // Reading progress (the `p` motifs get) at scroll position y.
+    progressAt: function (y) {
+      var barH = bar ? bar.offsetHeight : 0;
+      var top = col.getBoundingClientRect().top + window.scrollY;
+      var start = top - barH;
+      var end = Math.max(start + 240, top + col.offsetHeight - window.innerHeight * 0.8);
+      return clamp((y - start) / (end - start));
     },
   };
 

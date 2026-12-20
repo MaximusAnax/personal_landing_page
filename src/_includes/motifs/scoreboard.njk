@@ -1,6 +1,11 @@
 {#
   Motif: scoreboard. For a story with two sides and a score that changes between a start and an end.
-  Reading progress runs the clock from `start` to `end`; the live score shows in the top bar.
+  Opening panel: the board at `start`. Closing panel: the board at `end`. With JavaScript
+  (assets/js/motifs/scoreboard.js), two modes:
+    - Wide screens (1160px and up): small dark scoreboard cards sit in the margin beside the paragraphs
+      named in `asides`; the top-bar readout is hidden.
+    - Narrower: the opening board glides up into the top bar and lands on the readout (abbreviations,
+      scores, clock), which then runs the clock from `start` to `end` over the rest of the reading.
 
   Front matter:
     motif:
@@ -15,6 +20,11 @@
       b: { abbr: SAS, name: San Antonio, from: 76, to: 106 }
       startNotes: [...]                  # up to two captions under the opening board
       endNotes: [...]                    # up to two captions under the closing board
+      asides:                            # margin cards on wide screens, in reading order
+        - { after: "Game 4 of the NBA Finals.", note: "Knicks to win: 6%" }  # frozen at `start`, optional note
+        - { after: "Ten minutes later, Jalen Brunson", run: true }           # runs start to end as it scrolls
+      # `after`: words copied from the paragraph the card sits beside. `run: true` plays the game from
+      # `start` to `end` while that paragraph's top moves from 75% to 25% of the viewport height.
   Every number must come from the post itself.
 #}
 {%- set isEnd = (slot == "closing") %}
