@@ -5,7 +5,8 @@
 // `asides`. A plain card is frozen at `start`; a `run` card plays the game from `start` to `end` as its
 // paragraph's top rises from 75% to 25% of the viewport (kit.through). The top-bar readout is hidden.
 // Narrower: the opening board glides into the top bar (ctx.kit.glide) and lands on the readout, which
-// shows `start` until then and runs the clock over the rest of the reading.
+// shows `start` until then and runs the clock to `end` just before the closing board scrolls in; then the
+// readout flies back down and lands as the closing board, and the bar stays empty after it.
 // Readers who ask for reduced motion get the end states, with no movement.
 // Settings are documented in src/_includes/motifs/scoreboard.njk.
 window.Motifs = window.Motifs || {};
@@ -70,11 +71,13 @@ window.Motifs.scoreboard = function (ctx) {
   }
 
   var board = art.querySelector(".panel .board");
-  var glide = board && inst ? kit.glide(board, inst) : null;
+  var endBoard = art.querySelector(".panel--closing .board");
+  // At the end the readout flies back down and lands on the closing board.
+  var glide = board && inst ? kit.glide(board, inst, null, endBoard ? { target: endBoard } : null) : null;
 
   return {
     update: function (p) {
-      if (glide) glide();
+      var st = glide ? glide() : null;
       var still = kit.still(), vh = window.innerHeight, y = window.scrollY;
       if (kit.wide()) {
         cards.forEach(function (card) {
@@ -82,12 +85,15 @@ window.Motifs.scoreboard = function (ctx) {
         });
       }
       if (!inst) return;
-      // Narrow: the readout starts where the board lands, at `start`, and finishes with the reading.
+      // Narrow: the readout starts where the board lands, at `start`, and reaches `end` just before it flies
+      // back down onto the closing board (or with the reading, if there is no closing board).
       var q = p;
-      if (board && !kit.wide() && !still) {
-        var landed = board.getBoundingClientRect().bottom + y - document.getElementById("bar").getBoundingClientRect().bottom - 12;
-        var p0 = kit.progressAt(landed);
-        q = p0 >= 1 ? p : clamp((p - p0) / (1 - p0));
+      if (st && !kit.wide() && !still) {
+        if (st.from < Infinity) q = clamp((y - st.landed) / Math.max(1, st.from - 20 - st.landed));
+        else {
+          var p0 = kit.progressAt(st.landed);
+          q = p0 >= 1 ? p : clamp((p - p0) / (1 - p0));
+        }
       }
       var s = state(q);
       inst.innerHTML =

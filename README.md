@@ -43,7 +43,7 @@ Add a Markdown file to `src/blog/posts/`. Every post gets the same reading templ
 - `doors`: three tries at the same door, each answer revealed as the reader reaches it, and the last door opening.
 - `blocks`: an architect's plan of a kitchen (a grill with patties, fryer baskets, shake cups) that puts itself in order into stations, then restacks into a building: the grill becomes a beam with round windows, the baskets fluted columns, the cups the upper windows, with the next floor outlined above it, planned but not built.
 
-On wide screens (1160px and up) the motif's pieces sit in the margin beside the paragraphs they belong to; on phones and tablets the opening drawing glides into the top bar as the reader scrolls and stays there as a small readout.
+On wide screens (1160px and up) the motif's pieces sit in the margin beside the paragraphs they belong to; on phones and tablets the opening drawing glides into the top bar as the reader scrolls and stays there as a small readout, then flies back down at the end and lands as the closing panel.
 
 A post that is meant to be plain says `motif: false`. The build prints a warning for any post that has neither.
 

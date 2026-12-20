@@ -13,14 +13,23 @@
 //                hidden below 1160px). Even indexes go right, odd go left, so neighbours never collide.
 //                Find paragraphs by their text BEFORE adding asides: SVG text inside an aside adds to
 //                the paragraph's textContent.
-//   kit.glide(source, miniEl, setup)  below 1160px, the opening panel's drawing (`source`: an SVG, an HTML
-//                block or a canvas) shrinks and glides into the top-bar slot of `miniEl` as the reader
-//                scrolls past it. The flyer is a copy at the source's own size, moved and scaled with a
-//                CSS transform (uniform scale, landing centred on the target). Returns a function to call
-//                from the motif's update(). Scroll-linked, reverses on the way back, off for reduced motion.
-//                Optional `setup(clone)` is called once with the flying copy, to put it in the state it
-//                should fly in (blocks flies the ordered kitchen) or to fill it (cloneNode does not copy a
-//                canvas's pixels, so maze keeps the clone and draws into it).
+//   kit.glide(source, miniEl, setup, back)  below 1160px, the opening panel's drawing (`source`: an SVG,
+//                an HTML block or a canvas) shrinks and glides into the top-bar slot of `miniEl` as the
+//                reader scrolls past it. The flyer is a copy at the source's own size, moved and scaled with
+//                a CSS transform (uniform scale, landing centred on the target). Optional `setup(clone)` is
+//                called once with the flying copy, to put it in the state it should fly in (blocks flies
+//                the ordered kitchen) or to fill it (cloneNode does not copy a canvas's pixels, so maze
+//                keeps the clone and draws into it).
+//                Optional `back = { target, setup, hide }`: the return at the end of the post. As the
+//                closing panel's drawing (`target`) scrolls in from the bottom, the miniature leaves the bar
+//                (fading `hide`, default `miniEl`, e.g. the whole readout), grows, and lands on it; `target`
+//                is hidden until then, and the readout stays hidden after. Starts when target's top enters
+//                the viewport, lands by 55% of its height (pulled in on short pages), never overlaps the
+//                opening flight.
+//                Returns a function to call from the motif's update(); it returns { out, home, landed,
+//                from, to } (flight progress and the scroll positions where they land and start) so a
+//                motif can time its readout. Scroll-linked, reverses on the way back, off for reduced
+//                motion and on wide screens.
 //   kit.through(el, from, to)  0 to 1 as el's top rises from `from` to `to` (fractions of the viewport),
 //                pulled in near the end of a short page so it always reaches 1.
 //   kit.progressAt(y)  the reading progress at scroll position y (to start a readout where the glide lands).
@@ -74,46 +83,85 @@
       root.classList.add("has-asides");
       return s;
     },
-    glide: function (source, miniEl, setup) {
-      var flyer = document.createElement("div");
-      flyer.className = "flyer";
-      flyer.setAttribute("aria-hidden", "true");
-      flyer.hidden = true;
-      var copy = source.cloneNode(true);
-      copy.removeAttribute("role");
-      copy.removeAttribute("aria-label");
-      copy.removeAttribute("id");
-      copy.style.width = copy.style.height = "100%";
-      flyer.appendChild(copy);
-      document.body.appendChild(flyer);
-      if (setup) setup(copy);
-
-      function show(panel, mini, miniOpacity) {
-        flyer.hidden = true;
-        source.style.visibility = panel ? "" : "hidden";
-        miniEl.style.visibility = mini ? "" : "hidden";
-        miniEl.style.opacity = miniOpacity == null ? "" : miniOpacity;
+    glide: function (source, miniEl, setup, back) {
+      function flyerOf(node, fill) {
+        var f = document.createElement("div");
+        f.className = "flyer";
+        f.setAttribute("aria-hidden", "true");
+        f.hidden = true;
+        var copy = node.cloneNode(true);
+        copy.removeAttribute("role");
+        copy.removeAttribute("aria-label");
+        copy.removeAttribute("id");
+        copy.style.width = copy.style.height = "100%";
+        f.appendChild(copy);
+        document.body.appendChild(f);
+        if (fill) fill(copy);
+        return f;
       }
-      return function () {
-        if (kit.wide()) return show(true, true);
-        if (kit.still()) return show(true, true);
-        var r = source.getBoundingClientRect();
-        var barB = bar ? bar.getBoundingClientRect().bottom : 0;
-        var g = clamp((barB + 12 - r.top) / Math.max(1, r.height));
-        if (g <= 0) return show(true, false);
-        if (g >= 1) return show(true, true);
-        // The flyer keeps the source's own size and shrinks uniformly onto the centre of the target.
-        var m = miniEl.getBoundingClientRect(), e = ease(g), fade = clamp((g - 0.7) / 0.3);
+      var out = flyerOf(source, setup);
+      var home = back ? flyerOf(back.target, back.setup) : null;
+      var hideEl = (back && back.hide) || miniEl;
+
+      function vis(el, on, op) {
+        el.style.visibility = on ? "" : "hidden";
+        el.style.opacity = op == null ? "" : op;
+      }
+      // Put flyer f at node rect r, shrunk uniformly toward the centre of rect m by e (0: at r, 1: on m).
+      function place(f, r, m, e, op) {
         var s1 = Math.min(m.width / Math.max(1, r.width), m.height / Math.max(1, r.height));
         var tx = m.left + (m.width - r.width * s1) / 2, ty = m.top + (m.height - r.height * s1) / 2;
-        source.style.visibility = "hidden";
-        miniEl.style.visibility = fade > 0 ? "" : "hidden";
-        miniEl.style.opacity = fade;
-        flyer.hidden = false;
-        flyer.style.width = r.width + "px";
-        flyer.style.height = r.height + "px";
-        flyer.style.transform = "translate(" + mix(r.left, tx, e) + "px," + mix(r.top, ty, e) + "px) scale(" + mix(1, s1, e) + ")";
-        flyer.style.opacity = 1 - fade;
+        f.hidden = false;
+        f.style.width = r.width + "px";
+        f.style.height = r.height + "px";
+        f.style.transform = "translate(" + mix(r.left, tx, e) + "px," + mix(r.top, ty, e) + "px) scale(" + mix(1, s1, e) + ")";
+        f.style.opacity = op;
+      }
+      // Returns where things stand: out (0 to 1, the opening flight), home (0 to 1, the return flight),
+      // and the scroll positions where the opening flight lands (landed) and the return starts and ends.
+      return function () {
+        out.hidden = true;
+        if (home) home.hidden = true;
+        vis(source, true); vis(miniEl, true);
+        if (hideEl !== miniEl) vis(hideEl, true);
+        if (back) vis(back.target, true);
+        var st = { out: 1, home: 0, landed: 0, from: Infinity, to: Infinity };
+        if (kit.wide() || kit.still()) return st;
+
+        var y = window.scrollY, vh = window.innerHeight;
+        var r = source.getBoundingClientRect();
+        var barB = bar ? bar.getBoundingClientRect().bottom : 0;
+        st.out = clamp((barB + 12 - r.top) / Math.max(1, r.height));
+        st.landed = r.bottom + y - barB - 12;
+        if (back) {
+          // The return: starts as the closing panel's top enters the viewport, lands by 55% of its height.
+          // Pulled in on short pages so it lands by the bottom, and never starts before the opening lands.
+          var top = back.target.getBoundingClientRect().top + y;
+          var y0 = top - vh, y1 = Math.min(top - vh * 0.55, document.documentElement.scrollHeight - vh);
+          if (y1 <= y0) y0 = y1 - vh * 0.2;
+          y0 = Math.max(y0, st.landed + 1);
+          y1 = Math.max(y1, y0 + 1);
+          st.from = y0; st.to = y1;
+          st.home = clamp((y - y0) / (y1 - y0));
+        }
+
+        if (st.out <= 0) { vis(miniEl, false); return st; }
+        if (st.out < 1) {
+          var m = miniEl.getBoundingClientRect(), fade = clamp((st.out - 0.7) / 0.3);
+          vis(source, false);
+          vis(miniEl, fade > 0, fade);
+          place(out, r, m, ease(st.out), 1 - fade);
+          st.home = 0;
+          return st;
+        }
+        if (st.home <= 0) return st;
+        if (st.home >= 1) { vis(hideEl, false); return st; }
+        // The miniature leaves the bar and grows back into the closing panel.
+        var t = back.target.getBoundingClientRect(), mm = miniEl.getBoundingClientRect(), f2 = clamp(st.home / 0.3);
+        vis(back.target, false);
+        vis(hideEl, f2 < 1, 1 - f2);
+        place(home, t, mm, 1 - ease(st.home), f2);
+        return st;
       };
     },
     // 0 to 1 as el's top rises from `from` to `to` (fractions of the viewport height). Near the end of a

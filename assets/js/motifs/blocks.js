@@ -8,10 +8,12 @@
 // the `build` paragraph turns the stations into the building (1 to 2) as its top rises from 75% to 35%.
 // The closing panel then shows the finished building, and the top-bar miniature is hidden.
 // Narrower: the ordered kitchen glides into the top bar (ctx.kit.glide) and stays as the miniature, which
-// holds until the `build` paragraph reaches mid-screen and is the building by the time the closing panel
-// comes into view; the closing panel restacks itself (1 to 2) as it scrolls in.
+// holds until the `build` paragraph reaches mid-screen and is the finished building a little before the
+// closing panel comes into view. Then it flies back down (the glide's return) and lands as the closing
+// panel, which is static at the finished building.
 // Never quite solved: once the building is complete, the next storey fades in above it as a planned
-// outline (gold dashes), never built. It appears wherever the building does: closing panel, aside B, miniature.
+// outline (gold dashes), never built: in the closing panel (narrow: after the building has landed, over the
+// scroll that is left), in aside B, and in the miniature only with reduced motion (no return flight).
 // Positions live in blocks.njk; this file only moves pieces between them.
 // Readers who ask for reduced motion get the finished arrangements, with no movement.
 window.Motifs = window.Motifs || {};
@@ -106,12 +108,17 @@ window.Motifs.blocks = function (ctx) {
     inst.append(miniSvg);
     mini = stage(miniSvg);
     // The flyer carries the ordered kitchen, which is what the opening panel shows by then.
-    if (openSvg) glide = kit.glide(openSvg, miniSvg, function (svg) { stage(svg)(1); });
+    // In narrow mode the next floor is not part of the miniature: it appears only after the building has
+    // flown back down into the closing panel.
+    glide = kit.glide(openSvg || endSvg, miniSvg, function (svg) { stage(svg)(1); }, {
+      target: endSvg,
+      setup: function (svg) { stage(svg)(2); svg.querySelector(".blocks__plan").setAttribute("opacity", 0); },
+    });
   }
 
   return {
     update: function (p) {
-      if (glide) glide();
+      var st = glide ? glide() : null;
       var still = kit.still(), wide = kit.wide();
       var y = window.scrollY, vh = window.innerHeight;
       var barB = document.getElementById("bar").getBoundingClientRect().bottom;
@@ -129,27 +136,29 @@ window.Motifs.blocks = function (ctx) {
         });
       }
 
-      // Closing: wide screens already saw the move beside the text, so show the building. Narrower: it
-      // starts when most of the panel is in view, and always finishes before the page runs out.
-      var r = endSvg.getBoundingClientRect();
-      if (wide || still) end(2);
+      // Closing: always the finished building. Wide screens saw the move beside the text; narrow ones saw
+      // it in the miniature, which flies back down onto this panel. The planned next floor then fades in
+      // over the scroll that is left (narrow), or is simply there (wide, reduced motion).
+      var r = endSvg.getBoundingClientRect(), plan = endSvg.querySelector(".blocks__plan");
+      end(2);
+      if (wide || still || !st || st.to === Infinity) plan.setAttribute("opacity", 1);
       else {
-        var below = document.documentElement.scrollHeight - (r.bottom + y);
-        var from = r.height * 0.6, to = r.height + Math.min(vh * 0.3, below * 0.8);
-        end(1 + clamp((vh - r.top - from) / (to - from)));
+        var bottom = document.documentElement.scrollHeight - vh;
+        plan.setAttribute("opacity", st.home < 1 ? 0 : bottom - st.to < 40 ? 1 : clamp((y - st.to) / (bottom - st.to)));
       }
 
       if (!mini || wide) return;
       if (still) return mini(2);
       // Miniature: lands as the ordered kitchen, holds until the `build` paragraph reaches mid-screen, and
-      // is the building by the time the closing panel comes into view.
+      // is the building a little before the return flight starts. No next floor in the miniature.
       var mid = 1 + clamp(p);
       if (build) {
         var s = build.getBoundingClientRect().bottom + y - vh / 2;
-        var stop = Math.max(s + 1, r.top + y - vh);
+        var stop = Math.max(s + 1, Math.min(r.top + y - vh, st ? st.from : Infinity) - vh * 0.2);
         mid = 1 + clamp((y - s) / (stop - s));
       }
       mini(mid);
+      miniSvg.querySelector(".blocks__plan").setAttribute("opacity", 0);
     },
   };
 };

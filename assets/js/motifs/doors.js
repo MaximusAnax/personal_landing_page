@@ -4,8 +4,9 @@
 // with its label until the paragraph's top passes 55% of the viewport height, then it takes its answer;
 // the "yes" door opens as that paragraph rises from 55% to 25%. The top-bar readout is hidden.
 // Narrower: the opening drawing glides into the top bar (ctx.kit.glide) and stays as the readout: the
-// three doors and the latest answer the reader has reached, with a small pulse when it changes.
-// Both modes: the last door in the closing panel swings open as the panel scrolls in.
+// three doors and the latest answer the reader has reached, with a small pulse when it changes. At the
+// end the readout flies back down and lands as the closing panel, drawn with the last door open.
+// Wide: the last door in the closing panel swings open as the panel scrolls in.
 // Readers who ask for reduced motion get the end states, with no movement.
 // Settings are documented in src/_includes/motifs/doors.njk.
 window.Motifs = window.Motifs || {};
@@ -74,7 +75,11 @@ window.Motifs.doors = function (ctx) {
     text = document.createElement("span");
     inst.append(miniSvg, text);
     mini = stage(miniSvg);
-    if (openSvg) glide = kit.glide(openSvg, miniSvg);
+    // The return flight lands the miniature (and its readout) on the closing panel, drawn in its final state.
+    if (openSvg) glide = kit.glide(openSvg, miniSvg, null, {
+      target: endSvg, hide: inst,
+      setup: function (svg) { svg.removeAttribute("data-doors"); stage(svg)(items.length - 1, 1); },
+    });
     inst.addEventListener("animationend", function () { inst.classList.remove("is-pulse"); });
   }
 
@@ -85,11 +90,12 @@ window.Motifs.doors = function (ctx) {
         if (item.el && item.el.getBoundingClientRect().bottom < vh * 0.5) now = i;
       });
 
-      // Closing: starts when most of the panel is in view, and always finishes before the page runs out.
+      // Closing. Wide: the door opens as the panel scrolls in, always finishing before the page runs out.
+      // Narrower: the miniature (door already open) flies back down onto it, so it is drawn open.
       var r = endSvg.getBoundingClientRect();
       var below = document.documentElement.scrollHeight - (r.bottom + y);
       var from = r.height * 0.6, to = r.height + Math.min(vh * 0.3, below * 0.8);
-      end(items.length - 1, still ? 1 : clamp((vh - r.top - from) / (to - from)));
+      end(items.length - 1, still || !kit.wide() ? 1 : clamp((vh - r.top - from) / (to - from)));
 
       // Margin pieces: answered once the paragraph's top passes 55% of the viewport; "yes" opens by 25%.
       if (kit.wide()) {
