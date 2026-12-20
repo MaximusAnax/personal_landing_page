@@ -1,6 +1,12 @@
 module.exports = {
   roles: [
     {
+      when: "Summer 2027",
+      role: "Incoming Intern",
+      org: "Google · Austin",
+      text: "Building AI tools.",
+    },
+    {
       when: "May 2026 – now",
       role: "Student Researcher",
       org: "Carnegie Mellon · Machine Learning Department",
