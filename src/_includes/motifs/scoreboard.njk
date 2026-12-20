@@ -4,9 +4,12 @@
   (assets/js/motifs/scoreboard.js), two modes:
     - Wide screens (1160px and up): small dark scoreboard cards sit in the margin beside the paragraphs
       named in `asides`; the top-bar readout is hidden.
-    - Narrower: the opening board glides up into the top bar and lands on the readout (abbreviations,
-      scores, clock), which then runs the clock from `start` to `end`, reaching it just before the closing
-      board scrolls in; then the readout flies back down and lands as the closing board.
+    - Narrower: the top-bar readout is the board made small: a dark chip (score, period and clock,
+      score; the leading score in the accent), in the board's proportions. The opening board glides up
+      and lands on it; it runs the clock from `start` to `end`, reaching it just before the closing board
+      scrolls in; then it flies back down and lands as the closing board. The opening notes leave with
+      their board, and the closing notes fade in once it has landed.
+    Without JavaScript, on wide screens and with reduced motion, the notes are simply shown.
 
   Front matter:
     motif:

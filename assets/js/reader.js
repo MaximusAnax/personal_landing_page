@@ -26,6 +26,11 @@
 //                is hidden until then, and the readout stays hidden after. Starts when target's top enters
 //                the viewport, lands by 55% of its height (pulled in on short pages), never overlaps the
 //                opening flight.
+//                Optional `opts = { fade, fadeBack, under }`: the cross-fade between flyer and miniature
+//                runs over the last `fade` of the opening flight and the first `fadeBack` (default
+//                `fade`) of the return (default 0.3); with `under`, the miniature is shown fully beneath
+//                the fading flyer instead of fading too (no see-through moment). Scoreboard uses
+//                { fade: 0.12, fadeBack: 0.04, under: true }.
 //                Returns a function to call from the motif's update(); it returns { out, home, landed,
 //                from, to } (flight progress and the scroll positions where they land and start) so a
 //                motif can time its readout. Scroll-linked, reverses on the way back, off for reduced
@@ -83,7 +88,8 @@
       root.classList.add("has-asides");
       return s;
     },
-    glide: function (source, miniEl, setup, back) {
+    glide: function (source, miniEl, setup, back, opts) {
+      var fadeAt = (opts && opts.fade) || 0.3, fadeBack = (opts && opts.fadeBack) || fadeAt, under = !!(opts && opts.under);
       function flyerOf(node, fill) {
         var f = document.createElement("div");
         f.className = "flyer";
@@ -147,9 +153,9 @@
 
         if (st.out <= 0) { vis(miniEl, false); return st; }
         if (st.out < 1) {
-          var m = miniEl.getBoundingClientRect(), fade = clamp((st.out - 0.7) / 0.3);
+          var m = miniEl.getBoundingClientRect(), fade = clamp((st.out - 1 + fadeAt) / fadeAt);
           vis(source, false);
-          vis(miniEl, fade > 0, fade);
+          vis(miniEl, fade > 0, under ? 1 : fade);
           place(out, r, m, ease(st.out), 1 - fade);
           st.home = 0;
           return st;
@@ -157,9 +163,9 @@
         if (st.home <= 0) return st;
         if (st.home >= 1) { vis(hideEl, false); return st; }
         // The miniature leaves the bar and grows back into the closing panel.
-        var t = back.target.getBoundingClientRect(), mm = miniEl.getBoundingClientRect(), f2 = clamp(st.home / 0.3);
+        var t = back.target.getBoundingClientRect(), mm = miniEl.getBoundingClientRect(), f2 = clamp(st.home / fadeBack);
         vis(back.target, false);
-        vis(hideEl, f2 < 1, 1 - f2);
+        vis(hideEl, f2 < 1, under ? 1 : 1 - f2);
         place(home, t, mm, 1 - ease(st.home), f2);
         return st;
       };
