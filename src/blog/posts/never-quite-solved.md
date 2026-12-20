@@ -1,6 +1,6 @@
 ---
 layout: layouts/post.njk
-title: Never Quite Solved
+title: "I solve, therefore I am"
 description: Where the problem solving started, and where I want it to go.
 date: 2026-12-17
 tags:
@@ -66,6 +66,6 @@ I am not there. This site is me showing the work on the way.
 
 So let me reintroduce myself.
 
-I am Abdoul Aziz Ndiongue. Senegal rooted, New York City raised, never quite solved.
+I am Abdoul Aziz Ndiongue. Senegal rooted, New York City raised,
 
-<p class="beat">And I solve, therefore I am.</p>
+<p class="beat">and I solve, therefore I am.</p>
