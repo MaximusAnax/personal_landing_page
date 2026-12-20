@@ -1,0 +1,21 @@
+---
+permalink: /blog/never-quite-solved/
+eleventyExcludeFromCollections: true
+to: /blog/i-solve-therefore-i-am/
+---
+{# "I solve, therefore I am" lived at this address while it was titled "Never Quite Solved". GitHub Pages has no server redirects,
+   so this page forwards old links. To retire another address, copy this file and change both paths. #}
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>I solve, therefore I am · {{ site.name }}</title>
+    <link rel="canonical" href="{{ site.url }}{{ to }}" />
+    <meta name="robots" content="noindex" />
+    <meta http-equiv="refresh" content="0; url={{ to }}" />
+    <script>location.replace("{{ to }}" + location.search + location.hash);</script>
+  </head>
+  <body>
+    <p>This post has moved to <a href="{{ to }}">{{ site.url }}{{ to }}</a>.</p>
+  </body>
+</html>

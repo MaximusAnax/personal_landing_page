@@ -6,7 +6,7 @@ date: 2026-12-17
 tags:
   - building
   - learning
-permalink: /blog/never-quite-solved/
+permalink: /blog/i-solve-therefore-i-am/
 motif:
   name: blocks
   stations: [Grill, Fries, Shakes]
