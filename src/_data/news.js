@@ -12,7 +12,7 @@ module.exports = [
     date: "2026-05-01",
     title: "Started research with Prof. Matt Gormley",
     short: "Research with Prof. Gormley",
-    text: "Joined a CMU Machine Learning Department project on computer-use agents.",
+    text: "Joined a Carnegie Mellon Machine Learning Department project on computer-use agents.",
   },
   {
     date: "2026-03-01",
@@ -23,7 +23,7 @@ module.exports = [
   },
   {
     date: "2025-11-01",
-    title: "Elected President of CMU's Interfraternity Council",
+    title: "Elected President of Carnegie Mellon's Interfraternity Council",
     short: "Elected IFC President",
     text: "Leading governance for eight chapters.",
   },
@@ -35,8 +35,8 @@ module.exports = [
   },
   {
     date: "2025-08-01",
-    title: "Joined the Carnegie AI Safety Initiative executive board",
-    short: "AI Safety Initiative board",
+    title: "Joined the Carnegie AI Safety Initiative as a core member",
+    short: "AI Safety Initiative core member",
   },
   {
     date: "2025-06-01",

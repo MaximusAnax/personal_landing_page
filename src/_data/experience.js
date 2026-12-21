@@ -26,9 +26,9 @@ module.exports = {
     },
   ],
   leadership: [
-    { role: "President", org: "CMU Interfraternity Council", when: "2025 – now" },
-    { role: "President", org: "ColorStack @ CMU", when: "2024 – now" },
-    { role: "Executive Board", org: "Carnegie AI Safety Initiative", when: "2025 – now" },
+    { role: "President", org: "Carnegie Mellon Interfraternity Council", when: "2025 – now" },
+    { role: "Executive Board", org: "ColorStack @ Carnegie Mellon", when: "2024 – now" },
+    { role: "Core Member", org: "Carnegie AI Safety Initiative", when: "2025 – now" },
   ],
   education: {
     school: "Carnegie Mellon University",

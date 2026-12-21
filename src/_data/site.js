@@ -1,9 +1,9 @@
 module.exports = {
   name: "Abdoul Ndiongue",
   url: "https://abdoulndiongue.com",
-  title: "Abdoul Ndiongue. Problem solver and system builder. CMU CS and AI.",
+  title: "Abdoul Ndiongue. Problem solver and system builder. Carnegie Mellon CS and AI.",
   description:
-    "Problem solver and system builder studying CS and AI at Carnegie Mellon. Right now that mostly looks like AI agents, including computer-use agent research at CMU. Previously Microsoft (Xbox).",
+    "Problem solver and system builder studying CS and AI at Carnegie Mellon. Right now that mostly looks like AI agents, including computer-use agent research at Carnegie Mellon. Previously Microsoft (Xbox).",
   // The question above the contact links (header panel, footer, reading pages).
   contactPrompt: "Working on an interesting problem?",
   github: "https://github.com/MaximusAnax",
