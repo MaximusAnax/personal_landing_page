@@ -3,6 +3,13 @@
 // `short` (optional) is the label on the home page milestone tiles; keep it under about 28 characters.
 module.exports = [
   {
+    date: "2026-12-01",
+    title: "Accepted my Google offer",
+    short: "Accepted Google offer",
+    text: "Summer 2027 at Google in Austin, building AI tools.",
+    link: "/blog/let-them-say-no/",
+  },
+  {
     date: "2026-06-01",
     title: "Received my first offer for Summer 2027",
     short: "First offer for Summer 2027",

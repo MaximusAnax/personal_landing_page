@@ -1,6 +1,6 @@
 ---
 layout: layouts/post.njk
-title: The Most Expensive Lesson I Ever Learned Cost Me $794
+title: The most expensive lesson I ever learned cost me $794
 description: |
   Everyone in the room was right. Everyone in the room was wrong.
   And it took me losing $794 to understand the difference.

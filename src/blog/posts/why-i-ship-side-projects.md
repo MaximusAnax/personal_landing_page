@@ -1,6 +1,6 @@
 ---
 layout: layouts/post.njk
-title: Why I Ship Side Projects
+title: Why I ship side projects
 description: Side projects are how I stress-test ideas before committing to bigger bets.
 date: 2026-03-15
 tags:
